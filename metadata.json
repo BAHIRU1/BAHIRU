@@ -1,0 +1,6 @@
+{
+  "name": "ENDF HR ERP — የኢትዮጵያ መከላከያ ሰራዊት የሰው ሃብት ሲስተም",
+  "description": "On-premise bilingual Amharic/English Ethiopian National Defense Force Human Resources ERP covering all 22 core, support, digitization, RBAC, and workflow modules with Ethiopian Calendar support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
