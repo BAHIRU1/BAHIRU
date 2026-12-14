@@ -6,6 +6,7 @@ import {
   GitBranch,
   PieChart as PieChartIcon,
   Plus,
+  Printer,
   Search,
   Shuffle,
   SlidersHorizontal,
@@ -32,6 +33,8 @@ import {
 import { ReportExportToolbar } from './ReportExportToolbar';
 import { ReportTableData } from '../utils/reportExport';
 import { StatusText } from './UIPrimitives';
+import { RecruitGanttChartSection } from './RecruitGanttChartSection';
+import { RecruitDashboardPrintModal } from './RecruitDashboardPrintModal';
 
 interface PieSliceInput {
   id: string;
@@ -269,6 +272,7 @@ export function RecruitQuotaPlanPanel({
   const [searchText, setSearchText] = useState('');
   const [expandedRegions, setExpandedRegions] = useState<Record<string, boolean>>({});
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [showFullPrintModal, setShowFullPrintModal] = useState(false);
 
   // New EC Year Plan Builder state
   const [newEcYear, setNewEcYear] = useState(2020);
@@ -520,6 +524,7 @@ export function RecruitQuotaPlanPanel({
     onUpdatePlan(activePlan.id, {
       totalTarget: rebuilt.totalTarget,
       regions: rebuilt.regions,
+      phases: rebuilt.phases,
     });
   };
 
@@ -795,6 +800,14 @@ export function RecruitQuotaPlanPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowFullPrintModal(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap shrink-0"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            <span>{t(lang, 'ሙሉ ዳሽቦርድ ፕሪንት (PDF / ጋንት)', 'Print Full Dashboard (PDF)')}</span>
+          </button>
           <ReportExportToolbar report={exportReportData} lang={lang} onExported={onExported} />
           <button
             type="button"
@@ -1376,6 +1389,26 @@ export function RecruitQuotaPlanPanel({
           })}
         </div>
       </div>
+
+      {/* Interactive 13-Month Ethiopian Calendar Gantt Chart & Comprehensive Report */}
+      <RecruitGanttChartSection
+        plan={activePlan}
+        selectedRegionId={selectedRegion?.regionId ?? activePlan.regions[0]?.regionId ?? ''}
+        onSelectRegion={setSelectedRegionId}
+        onUpdatePlan={onUpdatePlan}
+        lang={lang}
+        onExported={onExported}
+        onOpenFullPrint={() => setShowFullPrintModal(true)}
+      />
+
+      <RecruitDashboardPrintModal
+        plan={activePlan}
+        candidates={candidates}
+        lang={lang}
+        open={showFullPrintModal}
+        onClose={() => setShowFullPrintModal(false)}
+        onExported={onExported}
+      />
 
       {/* Selected Region -> Zonal Cascade Distribution Analytics & Inline Editor */}
       {selectedRegion && (

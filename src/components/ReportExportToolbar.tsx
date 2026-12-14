@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, FileText, Printer, X } from 'lucide-react';
+import { Download, FileText, Loader2, Printer, X } from 'lucide-react';
 import { Language } from '../types/erp';
 import { t } from '../i18n/translations';
 import { formatDualDate } from '../utils/ethiopianCalendar';
 import { exportReportCsv, exportReportWord, ReportTableData } from '../utils/reportExport';
+import { exportHtmlElementToPdf } from '../utils/pdfExport';
 import { ENDF_CREST_IMAGE } from '../data/seedData';
 
 export function ReportExportToolbar({
@@ -17,6 +18,8 @@ export function ReportExportToolbar({
   onExported?: (msg: string) => void;
 }) {
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const printableBodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (previewOpen) {
@@ -41,6 +44,48 @@ export function ReportExportToolbar({
     onExported?.(
       lang === 'am' ? 'የExcel (CSV) ሪፖርት በስኬት ወርዷል' : 'Excel (CSV) report downloaded'
     );
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!printableBodyRef.current || isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      await exportHtmlElementToPdf({
+        element: printableBodyRef.current,
+        filePrefix: report.filePrefix,
+        orientation: report.headers.length >= 7 ? 'landscape' : 'portrait',
+      });
+      onExported?.(
+        lang === 'am' ? 'የPDF ሪፖርት በስኬት ወርዷል' : 'PDF report downloaded successfully'
+      );
+    } catch {
+      onExported?.(
+        lang === 'am'
+          ? 'PDF ማዘጋጀት አልተቻለም፤ እባክዎ Word (.doc) ወይም አትም ይሞክሩ'
+          : 'Could not generate PDF directly. Please try Word (.doc) or Print.'
+      );
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleBrowserPrint = () => {
+    let printDialogOpened = false;
+    const onBeforePrint = () => {
+      printDialogOpened = true;
+    };
+    window.addEventListener('beforeprint', onBeforePrint, { once: true });
+    try {
+      window.print();
+    } catch {
+      // Ignored in sandboxed iframes
+    }
+    window.setTimeout(() => {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      if (!printDialogOpened && window.self !== window.top) {
+        void handleDownloadPdf();
+      }
+    }, 350);
   };
 
   const todayDual = formatDualDate(new Date().toISOString().slice(0, 10), lang);
@@ -81,26 +126,43 @@ export function ReportExportToolbar({
             className="fixed inset-0 z-50 bg-slate-900/60 overflow-y-auto p-4 sm:p-8 flex justify-center items-start"
           >
             <div className="bg-white w-full max-w-5xl border border-slate-300 shadow-xl p-6 sm:p-10 space-y-6">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-4 no-print">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-4 no-print">
                 <div className="text-sm font-semibold text-slate-900">
                   {t(lang, 'የPDF እና የፕሪንተር ቅድመ እይታ', 'Official PDF & Print Preview')}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={handleWord}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 whitespace-nowrap"
                   >
                     <FileText className="h-3.5 w-3.5" />
                     <span>{t(lang, 'በWord አውርድ', 'Download Word')}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => window.print()}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium bg-[#1B4332] text-white hover:bg-[#143326]"
+                    onClick={handleBrowserPrint}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 whitespace-nowrap"
                   >
                     <Printer className="h-3.5 w-3.5" />
-                    <span>{t(lang, 'አትም / Save as PDF', 'Print / Save as PDF')}</span>
+                    <span>{t(lang, 'አትም (Print)', 'Print')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadPdf}
+                    disabled={isExportingPdf}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium bg-[#1B4332] text-white hover:bg-[#143326] disabled:opacity-60 whitespace-nowrap"
+                  >
+                    {isExportingPdf ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {isExportingPdf
+                        ? t(lang, 'PDF በማዘጋጀት ላይ...', 'Generating PDF...')
+                        : t(lang, 'PDF አውርድ (Save as PDF)', 'Save as PDF')}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -114,8 +176,11 @@ export function ReportExportToolbar({
               </div>
 
               {/* Official Printable Document Body */}
-              <div className="space-y-5">
-                <div className="flex items-center justify-between border-b-2 border-[#1B4332] pb-4">
+              <div ref={printableBodyRef} className="space-y-5 bg-white">
+                <div
+                  data-pdf-block
+                  className="flex items-center justify-between border-b-2 border-[#1B4332] pb-4"
+                >
                   <div className="flex items-center gap-4">
                     <img
                       src={ENDF_CREST_IMAGE}
@@ -149,7 +214,7 @@ export function ReportExportToolbar({
                   </div>
                 </div>
 
-                <div className="overflow-x-auto">
+                <div data-pdf-block className="overflow-x-auto">
                   <table className="w-full text-left border-collapse border border-slate-300 text-xs">
                     <thead>
                       <tr className="bg-slate-100 text-slate-900 font-semibold">
@@ -174,7 +239,10 @@ export function ReportExportToolbar({
                   </table>
                 </div>
 
-                <div className="pt-6 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+                <div
+                  data-pdf-block
+                  className="pt-6 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500"
+                >
                   <div>
                     {t(
                       lang,

@@ -483,6 +483,21 @@ export interface SuccessionPlanRecord {
   lastReviewedDate: string;
 }
 
+export interface RecruitGanttPhase {
+  id: string;
+  code: string;
+  titleAm: string;
+  titleEn: string;
+  ownerAm: string;
+  ownerEn: string;
+  startMonth: number;
+  endMonth: number;
+  progressPercent: number;
+  status: 'Planned' | 'In Progress' | 'Completed' | 'Delayed';
+  deliverableAm: string;
+  deliverableEn: string;
+}
+
 export interface RecruitZoneAllocation {
   zoneId: string;
   zoneAm: string;
@@ -491,6 +506,9 @@ export interface RecruitZoneAllocation {
   femaleTarget: number;
   trainingCenterId: string;
   trainingCenterBreakdown?: Record<string, number>;
+  startMonth?: number;
+  endMonth?: number;
+  progressPercent?: number;
 }
 
 export interface RecruitRegionAllocation {
@@ -500,6 +518,9 @@ export interface RecruitRegionAllocation {
   shortCode: string;
   plannedQuota: number;
   femaleTarget: number;
+  startMonth?: number;
+  endMonth?: number;
+  progressPercent?: number;
   zones: RecruitZoneAllocation[];
 }
 
@@ -515,6 +536,7 @@ export interface RecruitQuotaPlan {
   createdAt: string;
   notesAm: string;
   notesEn: string;
+  phases?: RecruitGanttPhase[];
   regions: RecruitRegionAllocation[];
 }
 

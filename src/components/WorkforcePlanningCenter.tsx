@@ -37,6 +37,12 @@ import { ModuleHeader, PortraitAvatar, StatusText } from './UIPrimitives';
 import { EthiopianDateInput } from './EthiopianDateInput';
 import { ReportExportToolbar } from './ReportExportToolbar';
 import { ReportTableData } from '../utils/reportExport';
+import { RecruitQuotaPlanPanel } from './RecruitQuotaPlanPanel';
+import {
+  buildDefaultRecruitPhases,
+  getEthiopicMonthLabel,
+  getQuarterForMonth,
+} from '../data/recruitQuotaSeed';
 import {
   ClearanceLevel,
   OrgJobPosition,
@@ -48,7 +54,7 @@ import {
   SuccessionReadinessHorizon,
 } from '../types/erp';
 
-type PlanningTab = 'establishment' | 'forecast' | 'succession';
+type PlanningTab = 'establishment' | 'forecast' | 'succession' | 'recruitPlan';
 
 const CLEARANCE_LEVELS: ClearanceLevel[] = [
   'Public',
@@ -163,6 +169,9 @@ export function WorkforcePlanningCenter() {
     createSuccessionPlan,
     updateSuccessionPlan,
     deleteSuccessionPlan,
+    createRecruitQuotaPlan,
+    updateRecruitQuotaPlan,
+    deleteRecruitQuotaPlan,
   } = useERP();
 
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
@@ -748,6 +757,86 @@ export function WorkforcePlanningCenter() {
       };
     }
 
+    if (activeTab === 'recruitPlan') {
+      const plans = state.recruitQuotaPlans ?? [];
+      const activePlan = plans.find((p) => p.fiscalYearEc === 2020) ?? plans[0];
+      const rows: (string | number)[][] = [];
+      if (activePlan) {
+        const phases =
+          activePlan.phases && activePlan.phases.length > 0
+            ? activePlan.phases
+            : buildDefaultRecruitPhases(activePlan.status);
+        for (const ph of phases) {
+          rows.push([
+            `${t(lang, 'ደረጃ', 'Phase')} (${ph.code})`,
+            t(lang, 'ብሔራዊ ደረጃ', 'National'),
+            lang === 'am' ? ph.titleAm : ph.titleEn,
+            '—',
+            getEthiopicMonthLabel(ph.startMonth, lang),
+            getEthiopicMonthLabel(ph.endMonth, lang),
+            Math.max(1, ph.endMonth - ph.startMonth + 1),
+            getQuarterForMonth(ph.startMonth),
+            `${ph.progressPercent}%`,
+            ph.status,
+          ]);
+        }
+        for (const reg of activePlan.regions) {
+          const rs = reg.startMonth ?? 2;
+          const re = reg.endMonth ?? 8;
+          rows.push([
+            t(lang, 'ክልል', 'Region'),
+            lang === 'am' ? reg.regionAm : reg.regionEn,
+            lang === 'am' ? `ሁሉም (${reg.zones.length} ዞኖች)` : `All (${reg.zones.length} zones)`,
+            reg.plannedQuota,
+            getEthiopicMonthLabel(rs, lang),
+            getEthiopicMonthLabel(re, lang),
+            Math.max(1, re - rs + 1),
+            `${getQuarterForMonth(rs)}–${getQuarterForMonth(re)}`,
+            `${reg.progressPercent ?? 0}%`,
+            t(lang, 'ክልላዊ ዕቅድ', 'Regional Schedule'),
+          ]);
+          for (const z of reg.zones) {
+            const zs = z.startMonth ?? rs;
+            const ze = z.endMonth ?? re;
+            rows.push([
+              t(lang, 'ዞን', 'Zone'),
+              lang === 'am' ? reg.regionAm : reg.regionEn,
+              lang === 'am' ? z.zoneAm : z.zoneEn,
+              z.plannedQuota,
+              getEthiopicMonthLabel(zs, lang),
+              getEthiopicMonthLabel(ze, lang),
+              Math.max(1, ze - zs + 1),
+              `${getQuarterForMonth(zs)}–${getQuarterForMonth(ze)}`,
+              `${z.progressPercent ?? 0}%`,
+              t(lang, 'ዞናዊ ዕቅድ', 'Zonal Schedule'),
+            ]);
+          }
+        }
+      }
+      return {
+        filePrefix: activePlan
+          ? `ENDF-Annual-Recruit-Plan-Gantt-EC${activePlan.fiscalYearEc}`
+          : 'ENDF-Annual-Recruit-Plan-Gantt',
+        titleAm: activePlan
+          ? `የ${activePlan.fiscalYearEc} ዓ.ም (ዙር ${activePlan.intakeRound}) ዓመታዊ የሰራዊት ቅጥርና ምልመላ ፕላን እና የጋንት ሪፖርት`
+          : 'ዓመታዊ የሰራዊት ቅጥርና ምልመላ ፕላን እና ጋንት ሪፖርት',
+        titleEn: activePlan
+          ? `EC ${activePlan.fiscalYearEc} (Round ${activePlan.intakeRound}) Annual Recruitment Plan & Gantt Report`
+          : 'Annual Recruitment Plan & Gantt Report',
+        subtitleAm: activePlan
+          ? `ጠቅላላ ግብ: ${activePlan.totalTarget.toLocaleString()} | ክልሎች: ${activePlan.regions.length}`
+          : '',
+        subtitleEn: activePlan
+          ? `Total Target: ${activePlan.totalTarget.toLocaleString()} | Regions: ${activePlan.regions.length}`
+          : '',
+        headers:
+          lang === 'am'
+            ? ['ደረጃ / ክፍፍል', 'ክልል', 'ተግባር / ዞን', 'ኮታ', 'መጀመሪያ ወር', 'መጨረሻ ወር', 'ቆይታ (ወር)', 'ሩብ ዓመት', 'አፈጻጸም %', 'ሁኔታ']
+            : ['Level', 'Region', 'Task / Zone', 'Quota', 'Start Month', 'End Month', 'Months', 'Quarter', 'Progress %', 'Status'],
+        rows,
+      };
+    }
+
     if (activeTab === 'succession') {
       const personById = new Map(state.personnel.map((p) => [p.id, p]));
       return {
@@ -815,6 +904,7 @@ export function WorkforcePlanningCenter() {
     plannedAnnualIntake,
     selectedCommandUnit,
     state.personnel,
+    state.recruitQuotaPlans,
   ]);
 
   const statusToneForPlan = (s: SuccessionPlanStatus): 'success' | 'warning' | 'danger' | 'neutral' => {
@@ -977,6 +1067,22 @@ export function WorkforcePlanningCenter() {
             <GitBranch className="h-3.5 w-3.5" />
             <span>
               {t(lang, 'የተተኪ አመራር እቅድ', 'Succession Matrix')} ({scopedSuccessionPlans.length})
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('recruitPlan')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+              activeTab === 'recruitPlan'
+                ? 'bg-[#1B4332] text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <CalendarClock className="h-3.5 w-3.5" />
+            <span>
+              {t(lang, 'ዓመታዊ የምልምል ቅጥር ፕላንና ጋንት', 'Annual Recruit Plan & Gantt')} (
+              {(state.recruitQuotaPlans ?? []).length})
             </span>
           </button>
         </div>
@@ -2013,6 +2119,19 @@ export function WorkforcePlanningCenter() {
             </table>
           </div>
         </div>
+      )}
+
+      {/* TAB 4: ANNUAL RECRUITMENT & ENLISTMENT PLAN (REGION -> ZONE + GANTT CHART) */}
+      {activeTab === 'recruitPlan' && (
+        <RecruitQuotaPlanPanel
+          plans={state.recruitQuotaPlans ?? []}
+          candidates={state.candidates}
+          lang={lang}
+          onCreatePlan={createRecruitQuotaPlan}
+          onUpdatePlan={updateRecruitQuotaPlan}
+          onDeletePlan={deleteRecruitQuotaPlan}
+          onExported={showToast}
+        />
       )}
 
       {/* INLINE QUOTA ADJUSTMENT MODAL (ESTABLISHMENT TAB) */}

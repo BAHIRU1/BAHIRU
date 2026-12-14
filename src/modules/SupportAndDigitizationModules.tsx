@@ -13,6 +13,7 @@ import {
   Upload,
   Download,
   Paperclip,
+  Printer,
   X,
 } from 'lucide-react';
 import { useERP } from '../context/ERPContext';
@@ -30,11 +31,15 @@ import { EthiopianDateInput } from '../components/EthiopianDateInput';
 import { ReportExportToolbar } from '../components/ReportExportToolbar';
 import { ReportTableData } from '../utils/reportExport';
 import { WorkforcePlanningCenter } from '../components/WorkforcePlanningCenter';
+import { RecruitDashboardPrintModal } from '../components/RecruitDashboardPrintModal';
 import { ArchiveDocument, ClearanceLevel, ClearanceRecord, SelfServiceRequest } from '../types/erp';
 import { RECRUIT_TRAINING_CENTERS } from '../data/seedData';
 import {
   ALL_TRAINING_CENTER_IDS,
   DEFAULT_REGION_TRAINING_CENTER,
+  buildDefaultRecruitPhases,
+  getEthiopicMonthLabel,
+  getQuarterForMonth,
   getZoneTrainingBreakdown,
 } from '../data/recruitQuotaSeed';
 
@@ -698,6 +703,7 @@ export function ReportsModule() {
     | 'personnel'
     | 'organization'
     | 'recruitQuota'
+    | 'recruitGantt'
     | 'payroll'
     | 'servicePay'
     | 'retirementLaw'
@@ -713,6 +719,13 @@ export function ReportsModule() {
       state.recruitQuotaPlans?.[0]?.id ??
       ''
   );
+  const [showRecruitDashboardPrint, setShowRecruitDashboardPrint] = useState(false);
+
+  const activeRecruitReportPlan =
+    (state.recruitQuotaPlans ?? []).find((p) => p.id === selectedQuotaPlanId) ??
+    (state.recruitQuotaPlans ?? []).find((p) => p.fiscalYearEc === 2020) ??
+    (state.recruitQuotaPlans ?? [])[0] ??
+    null;
 
   const activeFiscalYear = getFiscalYearFromIso(new Date().toISOString().slice(0, 10));
   const activeFiscalBounds = getFiscalYearBounds(activeFiscalYear);
@@ -955,6 +968,141 @@ export function ReportsModule() {
           t(lang, 'ማሰልጠኛ ማዕከል', 'Training Center'),
           t(lang, 'የተመዘገቡ', 'Registered'),
           t(lang, 'ቀሪ', 'Remaining'),
+        ],
+        rows,
+      };
+    })(),
+    recruitGantt: (() => {
+      const plans = state.recruitQuotaPlans ?? [];
+      const activeQuotaPlan =
+        plans.find((p) => p.id === selectedQuotaPlanId) ??
+        plans.find((p) => p.fiscalYearEc === 2020) ??
+        plans[0];
+      const formatMixedSummary = (breakdown: Record<string, number>) => {
+        const parts = RECRUIT_TRAINING_CENTERS.map((tc) => ({
+          name: lang === 'am' ? tc.am : tc.code,
+          count: breakdown[tc.id] ?? 0,
+        })).filter((p) => p.count > 0);
+        return parts.length > 0 ? parts.map((p) => `${p.name}: ${p.count}`).join(' · ') : '—';
+      };
+      const rows: (string | number)[][] = [];
+      if (activeQuotaPlan) {
+        const phases =
+          activeQuotaPlan.phases && activeQuotaPlan.phases.length > 0
+            ? activeQuotaPlan.phases
+            : buildDefaultRecruitPhases(activeQuotaPlan.status);
+        for (const ph of phases) {
+          rows.push([
+            `${t(lang, 'ደረጃ', 'Phase')} · ${ph.code}`,
+            t(lang, 'ብሔራዊ ደረጃ', 'National HQ'),
+            lang === 'am' ? ph.titleAm : ph.titleEn,
+            '—',
+            '—',
+            getEthiopicMonthLabel(ph.startMonth, lang),
+            getEthiopicMonthLabel(ph.endMonth, lang),
+            Math.max(1, ph.endMonth - ph.startMonth + 1),
+            getQuarterForMonth(ph.startMonth),
+            `${ph.progressPercent}%`,
+            ph.status,
+            lang === 'am' ? ph.ownerAm : ph.ownerEn,
+            '—',
+            '—',
+          ]);
+        }
+        for (const reg of activeQuotaPlan.regions) {
+          const rs = reg.startMonth ?? 2;
+          const re = reg.endMonth ?? 8;
+          const rProg = reg.progressPercent ?? 0;
+          const registeredInReg = state.candidates.filter((c) => c.regionAm === reg.regionAm).length;
+          const regTcSum: Record<string, number> = {};
+          for (const tcId of ALL_TRAINING_CENTER_IDS) regTcSum[tcId] = 0;
+          for (const z of reg.zones) {
+            const zBd = getZoneTrainingBreakdown(z);
+            for (const tcId of ALL_TRAINING_CENTER_IDS) {
+              regTcSum[tcId] = (regTcSum[tcId] ?? 0) + (zBd[tcId] ?? 0);
+            }
+          }
+          rows.push([
+            t(lang, 'ክልል', 'Region'),
+            lang === 'am' ? reg.regionAm : reg.regionEn,
+            lang === 'am' ? `ሁሉም (${reg.zones.length} ዞኖች)` : `All (${reg.zones.length} zones)`,
+            reg.plannedQuota,
+            reg.femaleTarget,
+            getEthiopicMonthLabel(rs, lang),
+            getEthiopicMonthLabel(re, lang),
+            Math.max(1, re - rs + 1),
+            `${getQuarterForMonth(rs)}–${getQuarterForMonth(re)}`,
+            `${rProg}%`,
+            rProg >= 100
+              ? 'Completed'
+              : rProg > 0
+                ? 'In Progress'
+                : 'Planned',
+            formatMixedSummary(regTcSum),
+            registeredInReg,
+            reg.plannedQuota - registeredInReg,
+          ]);
+          for (const z of reg.zones) {
+            const zs = z.startMonth ?? rs;
+            const ze = z.endMonth ?? re;
+            const zProg = z.progressPercent ?? rProg;
+            const registeredInZone = state.candidates.filter(
+              (c) => c.regionAm === reg.regionAm && c.zoneAm === z.zoneAm
+            ).length;
+            rows.push([
+              t(lang, '↳ ዞን', '↳ Zone'),
+              lang === 'am' ? reg.regionAm : reg.regionEn,
+              lang === 'am' ? z.zoneAm : z.zoneEn,
+              z.plannedQuota,
+              z.femaleTarget,
+              getEthiopicMonthLabel(zs, lang),
+              getEthiopicMonthLabel(ze, lang),
+              Math.max(1, ze - zs + 1),
+              `${getQuarterForMonth(zs)}–${getQuarterForMonth(ze)}`,
+              `${zProg}%`,
+              zProg >= 100
+                ? 'Completed'
+                : zProg > 0
+                  ? 'In Progress'
+                  : 'Planned',
+              formatMixedSummary(getZoneTrainingBreakdown(z)),
+              registeredInZone,
+              z.plannedQuota - registeredInZone,
+            ]);
+          }
+        }
+      }
+      return {
+        filePrefix: activeQuotaPlan
+          ? `ENDF-Annual-Recruit-Gantt-EC${activeQuotaPlan.fiscalYearEc}`
+          : 'ENDF-Annual-Recruit-Gantt',
+        titleAm: activeQuotaPlan
+          ? `የ${activeQuotaPlan.fiscalYearEc} ዓ.ም (ዙር ${activeQuotaPlan.intakeRound}) ዓመታዊ የሰራዊት ቅጥርና ምልመላ ፕላን እና የጋንት ሪፖርት (ደረጃ+ክልል+ዞን+ማሰልጠኛ)`
+          : 'ዓመታዊ የምልምል ቅጥር ዕቅድ እና ጋንት ሪፖርት',
+        titleEn: activeQuotaPlan
+          ? `EC ${activeQuotaPlan.fiscalYearEc} (Round ${activeQuotaPlan.intakeRound}) Comprehensive Annual Recruitment & Gantt Report`
+          : 'Comprehensive Annual Recruitment & Gantt Report',
+        subtitleAm: activeQuotaPlan
+          ? `ጠቅላላ ግብ: ${activeQuotaPlan.totalTarget.toLocaleString()} | ክልሎች: ${activeQuotaPlan.regions.length} | ዞኖች: ${activeQuotaPlan.regions.reduce((s, r) => s + r.zones.length, 0)} | ወራት: መስከረም–ጳጉሜ`
+          : '',
+        subtitleEn: activeQuotaPlan
+          ? `Target: ${activeQuotaPlan.totalTarget.toLocaleString()} | Regions: ${activeQuotaPlan.regions.length} | Zones: ${activeQuotaPlan.regions.reduce((s, r) => s + r.zones.length, 0)} | Months: Meskerem–Pagume`
+          : '',
+        headers: [
+          t(lang, 'ደረጃ / ክፍፍል', 'Level'),
+          t(lang, 'ክልል', 'Region'),
+          t(lang, 'ተግባር / ዞን', 'Phase / Zone'),
+          t(lang, 'ኮታ', 'Quota'),
+          t(lang, 'የሴት ኢላማ', 'Female'),
+          t(lang, 'መጀመሪያ ወር', 'Start Month'),
+          t(lang, 'መጨረሻ ወር', 'End Month'),
+          t(lang, 'ቆይታ (ወር)', 'Months'),
+          t(lang, 'ሩብ ዓመት', 'Quarter'),
+          t(lang, 'አፈጻጸም (%)', 'Progress %'),
+          t(lang, 'ሁኔታ', 'Status'),
+          t(lang, 'ማሰልጠኛ ማዕከል / ባለቤት', 'Training Centers / Owner'),
+          t(lang, 'የተመዘገቡ', 'Registered'),
+          t(lang, 'ቀሪ', 'Variance'),
         ],
         rows,
       };
@@ -1234,6 +1382,7 @@ export function ReportsModule() {
             <option value="personnel">{t(lang, '01. የአባላት ዋና ሪፖርት', '01. Personnel Roster Report')}</option>
             <option value="organization">{t(lang, '02. አደረጃጀት እና መደብ ሪፖርት', '02. Organization & Establishment')}</option>
             <option value="recruitQuota">{t(lang, '03. የምልምል ቅጥር ዕቅድ ሪፖርት (ክልል→ዞን)', '03. Recruit Quota Plan (Region→Zone)')}</option>
+            <option value="recruitGantt">{t(lang, '03b. ዓመታዊ የምልምል ቅጥር ዕቅድ እና ጋንት ሪፖርት (ደረጃ+ክልል+ዞን)', '03b. Annual Recruit Plan & Gantt Report (Phase+Region+Zone)')}</option>
             <option value="payroll">{t(lang, '12. የደመወዝ ክፍያ ሪፖርት', '12. Payroll & Allowances Report')}</option>
             <option value="servicePay">{t(lang, `13. የ${activeFiscalYear} የሰራዊት አገልግሎት ክፍያ (የሚሞላቸው ብቻ)`, `13. FY ${activeFiscalYear} Service Payment (Eligible Only)`)}</option>
             <option value="retirementLaw">{t(lang, '13b. የመከላከያ ጡረታ ህግ ስሌት ሪፖርት (45–60 ዓመት)', '13b. ENDF Statutory Retirement Law (45–60 yrs)')}</option>
@@ -1250,22 +1399,41 @@ export function ReportsModule() {
             <option value="desc">{t(lang, 'በማዕረግ ቅደም ተከተል፡ ከትልቁ ማዕረግ ወደ ታች (ጄነራል → ወታደር)', 'Rank Order: Highest to Lowest (Gen → Pvt)')}</option>
             <option value="asc">{t(lang, 'በማዕረግ ቅደም ተከተል፡ ከትንሹ ማዕረግ ወደ ላይ (ወታደር → ጄነራል)', 'Rank Order: Lowest to Highest (Pvt → Gen)')}</option>
           </select>
-          {selectedReportKey === 'recruitQuota' && (state.recruitQuotaPlans ?? []).length > 0 && (
-            <select
-              value={selectedQuotaPlanId}
-              onChange={(e) => setSelectedQuotaPlanId(e.target.value)}
-              className="mt-2 w-full border border-slate-300 px-3 py-1.5 text-xs bg-white"
-            >
-              {(state.recruitQuotaPlans ?? []).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {t(
-                    lang,
-                    `${p.fiscalYearEc} ዓ.ም · ዙር ${p.intakeRound} (${p.totalTarget.toLocaleString()})`,
-                    `EC ${p.fiscalYearEc} · Round ${p.intakeRound} (${p.totalTarget.toLocaleString()})`
-                  )}
-                </option>
-              ))}
-            </select>
+          {(selectedReportKey === 'recruitQuota' || selectedReportKey === 'recruitGantt') &&
+            (state.recruitQuotaPlans ?? []).length > 0 && (
+            <>
+              <select
+                value={selectedQuotaPlanId}
+                onChange={(e) => setSelectedQuotaPlanId(e.target.value)}
+                className="mt-2 w-full border border-slate-300 px-3 py-1.5 text-xs bg-white"
+              >
+                {(state.recruitQuotaPlans ?? []).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {t(
+                      lang,
+                      `${p.fiscalYearEc} ዓ.ም · ዙር ${p.intakeRound} (${p.totalTarget.toLocaleString()})`,
+                      `EC ${p.fiscalYearEc} · Round ${p.intakeRound} (${p.totalTarget.toLocaleString()})`
+                    )}
+                  </option>
+                ))}
+              </select>
+              {activeRecruitReportPlan && (
+                <button
+                  type="button"
+                  onClick={() => setShowRecruitDashboardPrint(true)}
+                  className="mt-2 w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>
+                    {t(
+                      lang,
+                      'ሙሉ ዳሽቦርድ፣ ጋንት እና 14 ክልሎች ፕሪንት (PDF / Word)',
+                      'Print Full Dashboard, Gantt & 14 Regions (PDF / Word)'
+                    )}
+                  </span>
+                </button>
+              )}
+            </>
           )}
           {selectedReportKey === 'heirs' && (
             <select
@@ -1286,7 +1454,7 @@ export function ReportsModule() {
 
       {/* Live Preview Table of Selected Report */}
       <div className="border border-slate-200 bg-white overflow-x-auto">
-        <div className="border-b border-slate-200 px-5 py-3 flex items-center justify-between">
+        <div className="border-b border-slate-200 px-5 py-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="text-sm font-semibold text-slate-900 flex items-center gap-2">
               <FileText className="h-4 w-4 text-slate-500" />
@@ -1296,7 +1464,22 @@ export function ReportsModule() {
               {lang === 'am' ? activeReport.subtitleAm : activeReport.subtitleEn}
             </div>
           </div>
-          <span className="text-xs font-mono text-slate-500">{formatDualDate(new Date().toISOString().slice(0, 10), lang)}</span>
+          <div className="flex items-center gap-3 shrink-0">
+            {(selectedReportKey === 'recruitQuota' || selectedReportKey === 'recruitGantt') &&
+              activeRecruitReportPlan && (
+                <button
+                  type="button"
+                  onClick={() => setShowRecruitDashboardPrint(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#1B4332] text-white hover:bg-[#143326] whitespace-nowrap"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>{t(lang, 'ሙሉ ዳሽቦርድ ፕሪንት', 'Printable Full Dashboard')}</span>
+                </button>
+              )}
+            <span className="text-xs font-mono text-slate-500">
+              {formatDualDate(new Date().toISOString().slice(0, 10), lang)}
+            </span>
+          </div>
         </div>
         <table className="w-full text-left border-collapse">
           <thead>
@@ -1317,6 +1500,17 @@ export function ReportsModule() {
           </tbody>
         </table>
       </div>
+
+      {activeRecruitReportPlan && (
+        <RecruitDashboardPrintModal
+          plan={activeRecruitReportPlan}
+          candidates={state.candidates}
+          lang={lang}
+          open={showRecruitDashboardPrint}
+          onClose={() => setShowRecruitDashboardPrint(false)}
+          onExported={showToast}
+        />
+      )}
     </div>
   );
 }

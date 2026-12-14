@@ -3,6 +3,8 @@ import {
   REGION_SHORT_CODES,
 } from './ethiopiaLocations';
 import {
+  Language,
+  RecruitGanttPhase,
   RecruitQuotaPlan,
   RecruitRegionAllocation,
   RecruitZoneAllocation,
@@ -14,6 +16,35 @@ export const ALL_TRAINING_CENTER_IDS = [
   'trn-bir-sheleko',
   'trn-blate',
 ] as const;
+
+export const ETHIOPIAN_MONTHS = [
+  { index: 1, am: 'መስከረም', shortAm: 'መስከ', en: 'Meskerem', shortEn: 'Mes', quarter: 'Q1' as const },
+  { index: 2, am: 'ጥቅምት', shortAm: 'ጥቅም', en: 'Tikimt', shortEn: 'Tik', quarter: 'Q1' as const },
+  { index: 3, am: 'ህዳር', shortAm: 'ህዳር', en: 'Hidar', shortEn: 'Hid', quarter: 'Q1' as const },
+  { index: 4, am: 'ታህሳስ', shortAm: 'ታህሳ', en: 'Tahsas', shortEn: 'Tah', quarter: 'Q2' as const },
+  { index: 5, am: 'ጥር', shortAm: 'ጥር', en: 'Tir', shortEn: 'Tir', quarter: 'Q2' as const },
+  { index: 6, am: 'የካቲት', shortAm: 'የካቲ', en: 'Yekatit', shortEn: 'Yek', quarter: 'Q2' as const },
+  { index: 7, am: 'መጋቢት', shortAm: 'መጋቢ', en: 'Megabit', shortEn: 'Meg', quarter: 'Q3' as const },
+  { index: 8, am: 'ሚያዝያ', shortAm: 'ሚያዝ', en: 'Miazia', shortEn: 'Mia', quarter: 'Q3' as const },
+  { index: 9, am: 'ግንቦት', shortAm: 'ግንቦ', en: 'Ginbot', shortEn: 'Gin', quarter: 'Q3' as const },
+  { index: 10, am: 'ሰኔ', shortAm: 'ሰኔ', en: 'Sene', shortEn: 'Sen', quarter: 'Q4' as const },
+  { index: 11, am: 'ሐምሌ', shortAm: 'ሐምሌ', en: 'Hamle', shortEn: 'Ham', quarter: 'Q4' as const },
+  { index: 12, am: 'ነሐሴ', shortAm: 'ነሐሴ', en: 'Nehase', shortEn: 'Neh', quarter: 'Q4' as const },
+  { index: 13, am: 'ጳጉሜ', shortAm: 'ጳጉሜ', en: 'Pagume', shortEn: 'Pag', quarter: 'Q4' as const },
+] as const;
+
+export function getEthiopicMonthLabel(monthIndex: number, lang: Language, short = false): string {
+  const safe = Math.max(1, Math.min(13, Math.round(monthIndex || 1)));
+  const entry = ETHIOPIAN_MONTHS[safe - 1];
+  if (!entry) return String(safe);
+  if (lang === 'am') return short ? entry.shortAm : entry.am;
+  return short ? entry.shortEn : entry.en;
+}
+
+export function getQuarterForMonth(monthIndex: number): 'Q1' | 'Q2' | 'Q3' | 'Q4' {
+  const safe = Math.max(1, Math.min(13, Math.round(monthIndex || 1)));
+  return ETHIOPIAN_MONTHS[safe - 1]?.quarter ?? 'Q1';
+}
 
 /**
  * Default regional demographic & ENDF command-catchment share weights (%)
@@ -53,6 +84,26 @@ export const DEFAULT_REGION_TRAINING_CENTER: Record<string, string> = {
   'reg-diredawa': 'trn-hurso',
 };
 
+export const DEFAULT_REGION_TIMELINES: Record<
+  string,
+  { startMonth: number; endMonth: number }
+> = {
+  'reg-addis': { startMonth: 2, endMonth: 5 },
+  'reg-oromia': { startMonth: 2, endMonth: 8 },
+  'reg-amhara': { startMonth: 2, endMonth: 8 },
+  'reg-south-ethiopia': { startMonth: 3, endMonth: 8 },
+  'reg-central-ethiopia': { startMonth: 3, endMonth: 7 },
+  'reg-somali': { startMonth: 3, endMonth: 9 },
+  'reg-tigray': { startMonth: 3, endMonth: 8 },
+  'reg-sidama': { startMonth: 4, endMonth: 7 },
+  'reg-sw-ethiopia': { startMonth: 4, endMonth: 9 },
+  'reg-afar': { startMonth: 4, endMonth: 9 },
+  'reg-benishangul': { startMonth: 5, endMonth: 9 },
+  'reg-gambella': { startMonth: 5, endMonth: 10 },
+  'reg-diredawa': { startMonth: 3, endMonth: 6 },
+  'reg-harari': { startMonth: 3, endMonth: 6 },
+};
+
 export const REGION_CHART_PALETTE: string[] = [
   '#1B4332', // Primary Defense Forest Green
   '#2D6A4F', // Emerald Command
@@ -69,6 +120,134 @@ export const REGION_CHART_PALETTE: string[] = [
   '#0369A1', // Naval Azure
   '#78350F', // Command Umber
 ];
+
+export function buildDefaultRecruitPhases(
+  planStatus: RecruitQuotaPlan['status'] = 'Approved'
+): RecruitGanttPhase[] {
+  const isExecuting = planStatus === 'Executing';
+  const isCompleted = planStatus === 'Completed';
+  return [
+    {
+      id: 'ph-1',
+      code: 'PH-01',
+      titleAm: 'የዓመታዊ ኮታ ቀመር እና የክልል/ዞን ስርጭት',
+      titleEn: 'Annual Quota Formula & Regional/Zonal Cascade',
+      ownerAm: 'የሰው ሃብት እቅድ ዳይሬክቶሬት',
+      ownerEn: 'HR Planning Directorate',
+      startMonth: 1,
+      endMonth: 2,
+      progressPercent: isCompleted ? 100 : isExecuting ? 100 : planStatus === 'Approved' ? 100 : 40,
+      status: isCompleted || isExecuting || planStatus === 'Approved' ? 'Completed' : 'In Progress',
+      deliverableAm: 'የ14 ክልሎችና የዞኖች ኮታ ሰነድ ማጽደቅ',
+      deliverableEn: 'Approve 14-region & zonal quota matrix',
+    },
+    {
+      id: 'ph-2',
+      code: 'PH-02',
+      titleAm: 'በየወረዳና ቀበሌ የምልምል ምዝገባና ቅድመ-ማጣራት',
+      titleEn: 'Woreda & Kebele Registration & Initial Screening',
+      ownerAm: 'ክልልና ዞን የምልመላ ኮሚቴዎች',
+      ownerEn: 'Regional & Zonal Recruitment Boards',
+      startMonth: 2,
+      endMonth: 5,
+      progressPercent: isCompleted ? 100 : isExecuting ? 85 : planStatus === 'Approved' ? 35 : 0,
+      status: isCompleted ? 'Completed' : isExecuting || planStatus === 'Approved' ? 'In Progress' : 'Planned',
+      deliverableAm: 'ጊዛዊ የምልምል መለያ ቁጥር መስጠት',
+      deliverableEn: 'Issue sequential temporary recruit IDs',
+    },
+    {
+      id: 'ph-3',
+      code: 'PH-03',
+      titleAm: 'የጤና ምርመራ፣ አካል ብቃት እና ትምህርት ፈተና',
+      titleEn: 'Medical, Physical Fitness & Academic Vetting',
+      ownerAm: 'የህክምና እና ማጣራት ቡድን',
+      ownerEn: 'Medical & Vetting Teams',
+      startMonth: 3,
+      endMonth: 7,
+      progressPercent: isCompleted ? 100 : isExecuting ? 68 : planStatus === 'Approved' ? 15 : 0,
+      status: isCompleted ? 'Completed' : isExecuting || planStatus === 'Approved' ? 'In Progress' : 'Planned',
+      deliverableAm: 'የA1/Fit ብቁነት ማረጋገጫ',
+      deliverableEn: 'Verify Fit medical/fitness/exam scores',
+    },
+    {
+      id: 'ph-4',
+      code: 'PH-04',
+      titleAm: 'የደህንነት ማጣራት እና የቃለመሃላ ፊርማ',
+      titleEn: 'Security Clearance & Oath Signing',
+      ownerAm: 'የደህንነት እና ህግ ክፍል',
+      ownerEn: 'Security Clearance & Legal Office',
+      startMonth: 5,
+      endMonth: 8,
+      progressPercent: isCompleted ? 100 : isExecuting ? 45 : 0,
+      status: isCompleted ? 'Completed' : isExecuting ? 'In Progress' : 'Planned',
+      deliverableAm: 'የተፈረመ የቃለመሃላ ሰነድ እና ምድባ',
+      deliverableEn: 'Signed oath & enlistment clearance',
+    },
+    {
+      id: 'ph-5',
+      code: 'PH-05',
+      titleAm: 'ወደ 4ቱ ማሰልጠኛዎች በስብጥር ማጓጓዝና ማስገባት',
+      titleEn: 'Mixed Deployment to All 4 Training Centers',
+      ownerAm: 'ሎጂስቲክስ እና ማሰልጠኛ ማዕከላት',
+      ownerEn: 'Logistics & Training Centers',
+      startMonth: 6,
+      endMonth: 10,
+      progressPercent: isCompleted ? 100 : isExecuting ? 30 : 0,
+      status: isCompleted ? 'Completed' : isExecuting ? 'In Progress' : 'Planned',
+      deliverableAm: 'ሁርሶ፣ ጦላይ፣ ብር ሸለቆ እና ብላቴ 14/14 ስብጥር',
+      deliverableEn: 'Balanced 14-region mix across 4 centers',
+    },
+    {
+      id: 'ph-6',
+      code: 'PH-06',
+      titleAm: 'መሰረታዊ ስልጠና፣ 8-ዲጂት ቋሚ ምዝገባና ዓመታዊ ኦዲት',
+      titleEn: 'Basic Training, 8-Digit Permanent ID & Year-End Audit',
+      ownerAm: 'ማሰልጠኛ እዝ እና HR ዋና መምሪያ',
+      ownerEn: 'Training Command & HR Directorate',
+      startMonth: 8,
+      endMonth: 13,
+      progressPercent: isCompleted ? 100 : isExecuting ? 15 : 0,
+      status: isCompleted ? 'Completed' : isExecuting ? 'In Progress' : 'Planned',
+      deliverableAm: 'ቋሚ ወታደራዊ መለያ እና የዓመት መዝጊያ ሪፖርት',
+      deliverableEn: 'Permanent military IDs & final annual audit',
+    },
+  ];
+}
+
+function buildZoneTimeline(
+  regionStart: number,
+  regionEnd: number,
+  zoneIdx: number,
+  totalZones: number,
+  planStatus: RecruitQuotaPlan['status']
+): { startMonth: number; endMonth: number; progressPercent: number } {
+  const safeStart = Math.max(1, Math.min(13, regionStart));
+  const safeEnd = Math.max(safeStart, Math.min(13, regionEnd));
+  const span = safeEnd - safeStart;
+
+  let zStart = safeStart;
+  let zEnd = safeEnd;
+  if (span >= 3 && totalZones > 1) {
+    const wave = zoneIdx % 3;
+    zStart = Math.min(safeEnd - 1, safeStart + wave);
+    zEnd = Math.min(13, Math.max(zStart + 2, safeEnd - (2 - wave)));
+  }
+
+  const baseProgress =
+    planStatus === 'Completed'
+      ? 100
+      : planStatus === 'Executing'
+        ? Math.max(20, 80 - (zoneIdx % 4) * 12)
+        : planStatus === 'Approved'
+          ? Math.max(10, 35 - (zoneIdx % 3) * 10)
+          : 0;
+
+  return {
+    startMonth: zStart,
+    endMonth: zEnd,
+    progressPercent: baseProgress,
+  };
+}
 
 /**
  * Largest-remainder (Hamilton) integer apportionment so parts ALWAYS sum strictly to total.
@@ -204,21 +383,64 @@ export function applyTrainingAssignmentModeToPlan(
 
 export function normalizeRecruitQuotaPlan(plan: RecruitQuotaPlan): RecruitQuotaPlan {
   const targetMode: 'mixed' | 'regional' = plan.trainingAssignmentMode ?? 'mixed';
-  const hasAllBreakdowns = plan.regions.every((r) =>
-    r.zones.every((z) => {
-      if (!z.trainingCenterBreakdown) return false;
+  const hasPhases = Array.isArray(plan.phases) && plan.phases.length > 0;
+  const phases = hasPhases ? plan.phases : buildDefaultRecruitPhases(plan.status);
+
+  const hasAllFields = plan.regions.every((r) => {
+    const regHasTimeline = r.startMonth !== undefined && r.endMonth !== undefined;
+    const zonesOk = r.zones.every((z) => {
+      const hasTimeline = z.startMonth !== undefined && z.endMonth !== undefined;
+      if (!z.trainingCenterBreakdown || !hasTimeline) return false;
       const sum = ALL_TRAINING_CENTER_IDS.reduce(
         (acc, tcId) => acc + (z.trainingCenterBreakdown?.[tcId] ?? 0),
         0
       );
       return sum === z.plannedQuota;
-    })
-  );
+    });
+    return regHasTimeline && zonesOk;
+  });
 
-  if (plan.trainingAssignmentMode && hasAllBreakdowns) {
+  if (plan.trainingAssignmentMode && hasPhases && hasAllFields) {
     return plan;
   }
-  return applyTrainingAssignmentModeToPlan(plan, targetMode);
+
+  const baseWithTraining = applyTrainingAssignmentModeToPlan(plan, targetMode);
+  const nextRegions: RecruitRegionAllocation[] = baseWithTraining.regions.map((r) => {
+    const defTimeline = DEFAULT_REGION_TIMELINES[r.regionId] ?? { startMonth: 2, endMonth: 8 };
+    const regStart = r.startMonth ?? defTimeline.startMonth;
+    const regEnd = r.endMonth ?? defTimeline.endMonth;
+
+    const nextZones: RecruitZoneAllocation[] = r.zones.map((z, zIdx) => {
+      const zTime = buildZoneTimeline(regStart, regEnd, zIdx, r.zones.length, plan.status);
+      return {
+        ...z,
+        startMonth: z.startMonth ?? zTime.startMonth,
+        endMonth: z.endMonth ?? zTime.endMonth,
+        progressPercent: z.progressPercent ?? zTime.progressPercent,
+      };
+    });
+
+    const regAvgProgress =
+      nextZones.length > 0
+        ? Math.round(
+            nextZones.reduce((acc, z) => acc + (z.progressPercent ?? 0), 0) / nextZones.length
+          )
+        : 0;
+
+    return {
+      ...r,
+      startMonth: regStart,
+      endMonth: regEnd,
+      progressPercent: r.progressPercent ?? regAvgProgress,
+      zones: nextZones,
+    };
+  });
+
+  return {
+    ...baseWithTraining,
+    phases,
+    regions: nextRegions,
+  };
 }
 
 /**
@@ -237,6 +459,9 @@ export function cascadeRegionQuotaToZones(
   const safePct = Math.max(0, Math.min(100, femalePercent));
   const regEntry = ETHIOPIA_ADMIN_DIVISIONS.find((r) => r.id === region.regionId);
   const defaultRegionTc = DEFAULT_REGION_TRAINING_CENTER[region.regionId] ?? 'trn-tolay';
+  const defTimeline = DEFAULT_REGION_TIMELINES[region.regionId] ?? { startMonth: 2, endMonth: 8 };
+  const regStart = region.startMonth ?? defTimeline.startMonth;
+  const regEnd = region.endMonth ?? defTimeline.endMonth;
 
   const zoneWeights = region.zones.map((z) => {
     if (mode === 'equal') return 1;
@@ -259,12 +484,16 @@ export function cascadeRegionQuotaToZones(
       trainingMode,
       trainingMode === 'regional' ? z.trainingCenterId || defaultRegionTc : z.trainingCenterId
     );
+    const fallbackTime = buildZoneTimeline(regStart, regEnd, idx, region.zones.length, 'Approved');
     return {
       ...z,
       plannedQuota: q,
       femaleTarget: zoneFemaleTargets[idx] ?? 0,
       trainingCenterId: primaryId,
       trainingCenterBreakdown: breakdown,
+      startMonth: z.startMonth ?? fallbackTime.startMonth,
+      endMonth: z.endMonth ?? fallbackTime.endMonth,
+      progressPercent: z.progressPercent ?? fallbackTime.progressPercent,
     };
   });
 
@@ -272,13 +501,15 @@ export function cascadeRegionQuotaToZones(
     ...region,
     plannedQuota: safeQuota,
     femaleTarget: updatedZones.reduce((acc, z) => acc + z.femaleTarget, 0),
+    startMonth: regStart,
+    endMonth: regEnd,
     zones: updatedZones,
   };
 }
 
 /**
  * Builds a complete National -> Regional (all 14 regions) -> Zonal recruitment quota plan
- * with Mixed National Diversity (ስብጥር) across all 4 ENDF training centers by default.
+ * with Mixed National Diversity (ስብጥር) across all 4 ENDF training centers and 13-month Gantt schedules.
  */
 export function buildRecruitQuotaPlan(params: {
   id: string;
@@ -298,6 +529,7 @@ export function buildRecruitQuotaPlan(params: {
   const femalePct = params.femalePercent ?? 20;
   const mode = params.distributionMode ?? 'weighted';
   const trainingMode = params.trainingAssignmentMode ?? 'mixed';
+  const status = params.status ?? 'Approved';
 
   const regionWeights = ETHIOPIA_ADMIN_DIVISIONS.map((reg) =>
     mode === 'equal' ? 1 : DEFAULT_REGION_SHARE_WEIGHTS[reg.id] ?? 1
@@ -307,6 +539,7 @@ export function buildRecruitQuotaPlan(params: {
   const regions: RecruitRegionAllocation[] = ETHIOPIA_ADMIN_DIVISIONS.map((reg, rIdx) => {
     const regQuota = regionQuotas[rIdx] ?? 0;
     const defaultTc = DEFAULT_REGION_TRAINING_CENTER[reg.id] ?? 'trn-tolay';
+    const regTimeline = DEFAULT_REGION_TIMELINES[reg.id] ?? { startMonth: 2, endMonth: 8 };
 
     const zoneWeights = reg.zones.map((z) =>
       mode === 'equal' ? 1 : Math.max(1, z.woredas.length)
@@ -323,6 +556,13 @@ export function buildRecruitQuotaPlan(params: {
         trainingMode,
         defaultTc
       );
+      const zTime = buildZoneTimeline(
+        regTimeline.startMonth,
+        regTimeline.endMonth,
+        zIdx,
+        reg.zones.length,
+        status
+      );
       return {
         zoneId: z.id,
         zoneAm: z.am,
@@ -331,8 +571,16 @@ export function buildRecruitQuotaPlan(params: {
         femaleTarget: zoneFemales[zIdx] ?? 0,
         trainingCenterId: primaryId,
         trainingCenterBreakdown: breakdown,
+        startMonth: zTime.startMonth,
+        endMonth: zTime.endMonth,
+        progressPercent: zTime.progressPercent,
       };
     });
+
+    const avgProgress =
+      zones.length > 0
+        ? Math.round(zones.reduce((acc, z) => acc + (z.progressPercent ?? 0), 0) / zones.length)
+        : 0;
 
     return {
       regionId: reg.id,
@@ -341,6 +589,9 @@ export function buildRecruitQuotaPlan(params: {
       shortCode: REGION_SHORT_CODES[reg.id] ?? 'ET',
       plannedQuota: regQuota,
       femaleTarget: zones.reduce((acc, z) => acc + z.femaleTarget, 0),
+      startMonth: regTimeline.startMonth,
+      endMonth: regTimeline.endMonth,
+      progressPercent: avgProgress,
       zones,
     };
   });
@@ -357,14 +608,15 @@ export function buildRecruitQuotaPlan(params: {
       `EC ${params.fiscalYearEc} National Recruit Intake Plan (Round ${params.intakeRound})`,
     totalTarget: safeTotal,
     trainingAssignmentMode: trainingMode,
-    status: params.status ?? 'Approved',
+    status,
     createdAt: new Date().toISOString().slice(0, 10),
     notesAm:
       params.notesAm ??
-      `በ${params.fiscalYearEc} ዓ.ም በሁሉም 14 ክልሎችና ዞኖች የተበተነ እና በ4ቱም ማሰልጠኛ ማዕከላት በስብጥር (Mixed) የተመደበ ዕቅድ።`,
+      `በ${params.fiscalYearEc} ዓ.ም በሁሉም 14 ክልሎችና ዞኖች የተበተነ እና በ4ቱም ማሰልጠኛ ማዕከላት በስብጥር (Mixed) የተመደበ ዓመታዊ ዕቅድ።`,
     notesEn:
       params.notesEn ??
-      `EC ${params.fiscalYearEc} recruitment quota cascaded to all 14 regions & zones and assigned in mixed national diversity across all 4 training centers.`,
+      `EC ${params.fiscalYearEc} annual recruitment plan cascaded to all 14 regions & zones with mixed national diversity and 13-month Gantt execution.`,
+    phases: buildDefaultRecruitPhases(status),
     regions,
   };
 }
