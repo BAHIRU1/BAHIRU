@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Calendar, FileCheck2, ShieldAlert, Users, ArrowLeftRight } from 'lucide-react';
+import { ArrowRight, Calendar, FileCheck2, Printer, ShieldAlert, Users, ArrowLeftRight } from 'lucide-react';
 import { useERP } from '../context/ERPContext';
 import { ENDF_CREST_IMAGE } from '../data/seedData';
 import { t } from '../i18n/translations';
@@ -9,9 +9,12 @@ import {
 } from '../utils/ethiopianCalendar';
 import { EthiopianDateInput } from '../components/EthiopianDateInput';
 import { StatusText } from '../components/UIPrimitives';
+import { VacancyReportPrintModal } from '../components/VacancyReportPrintModal';
 
 export function DashboardView() {
-  const { state, lang, setActiveModule, isOffline, pendingSyncCount, syncNow } = useERP();
+  const { state, lang, setActiveModule, isOffline, pendingSyncCount, syncNow, showToast } = useERP();
+  const [showVacancyReportModal, setShowVacancyReportModal] = useState(false);
+  const [selectedVacancyScope, setSelectedVacancyScope] = useState<string>('ALL');
 
   const todayIso = new Date().toISOString().slice(0, 10);
   // Ethiopian calendar primary selector state
@@ -155,17 +158,27 @@ export function DashboardView() {
           </div>
         </div>
 
-        <div className="p-5">
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>{t(lang, 'ክፍት መደቦች (Vacancies)', 'Open Establishment Posts')}</span>
-            <ArrowLeftRight className="h-4 w-4 text-slate-400" />
+        <div className="p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between text-xs text-slate-500">
+              <span>{t(lang, 'ክፍት መደቦች (Vacancies)', 'Open Establishment Posts')}</span>
+              <ArrowLeftRight className="h-4 w-4 text-slate-400" />
+            </div>
+            <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-slate-900">
+              {vacancyCount.toLocaleString('en-US')}
+            </div>
+            <div className="mt-1 text-xs text-amber-700">
+              {t(lang, 'በሰሜን እና አየር ኃይል ዕዝ ቅጥር ይፈልጋል', 'Recruitment & rotation allocation active')}
+            </div>
           </div>
-          <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-slate-900">
-            {vacancyCount.toLocaleString('en-US')}
-          </div>
-          <div className="mt-1 text-xs text-amber-700">
-            {t(lang, 'በሰሜን እና አየር ኃይል ዕዝ ቅጥር ይፈልጋል', 'Recruitment & rotation allocation active')}
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowVacancyReportModal(true)}
+            className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-medium text-[#1B4332] hover:underline whitespace-nowrap w-fit"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            <span>{t(lang, 'በሪፖርት አሳይ (PDF)', 'Vacancy Report (PDF)')}</span>
+          </button>
         </div>
 
         <div className="p-5">
@@ -202,7 +215,7 @@ export function DashboardView() {
       {/* Main Split: Command Establishment Table + Action Queue */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-8 border border-slate-200 bg-white">
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
                 {t(lang, 'በዕዝ ደረጃ የተፈቀደ እና የተመደበ ኃይል ንፅፅር', 'Establishment vs. Actual Strength by Command')}
@@ -211,13 +224,52 @@ export function DashboardView() {
                 {t(lang, 'ሞጁል 2 እና 15 — ክፍት መደብ እና ትርፍ ቁጥር ክትትል', 'Modules 2 & 15 — Vacancy and surplus tracking')}
               </p>
             </div>
-            <button
-              onClick={() => setActiveModule('organization')}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#1B4332] hover:underline whitespace-nowrap shrink-0"
-            >
-              <span>{t(lang, 'ሙሉ መዋቅር', 'Full Tree')}</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <select
+                aria-label={t(lang, 'ዕዝ ይምረጡ', 'Select Command')}
+                value={selectedVacancyScope}
+                onChange={(e) => setSelectedVacancyScope(e.target.value)}
+                className="border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800 max-w-[230px]"
+              >
+                <option value="ALL">
+                  {t(lang, `ሁሉም ዕዞች (${commands.length})`, `All Commands (${commands.length})`)}
+                </option>
+                <option value="NORTH_AIR">
+                  {t(lang, 'ሰሜን እና አየር ኃይል (አስቸኳይ)', 'North & Air Force (Priority)')}
+                </option>
+                <optgroup label={t(lang, 'እያንዳንዱ ዕዝ (Individual Command)', 'Individual Commands')}>
+                  {commands.map((cmd) => {
+                    const diff = cmd.actualCount - cmd.authorizedCount;
+                    const gapLabel =
+                      diff < 0
+                        ? t(lang, `${Math.abs(diff).toLocaleString()} ክፍት`, `${Math.abs(diff).toLocaleString()} vac`)
+                        : diff > 0
+                          ? t(lang, `+${diff.toLocaleString()} ትርፍ`, `+${diff.toLocaleString()} sur`)
+                          : t(lang, 'ተሟልቷል', 'Full');
+                    return (
+                      <option key={cmd.id} value={cmd.id}>
+                        {`[${cmd.code}] ${lang === 'am' ? cmd.nameAm : cmd.nameEn} (${gapLabel})`}
+                      </option>
+                    );
+                  })}
+                </optgroup>
+              </select>
+              <button
+                type="button"
+                onClick={() => setShowVacancyReportModal(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium bg-[#1B4332] text-white hover:bg-[#143326] whitespace-nowrap shrink-0"
+              >
+                <Printer className="h-3 w-3" />
+                <span>{t(lang, 'የክፍት መደቦች ሪፖርት (PDF)', 'Vacancy Report (PDF)')}</span>
+              </button>
+              <button
+                onClick={() => setActiveModule('organization')}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#1B4332] hover:underline whitespace-nowrap shrink-0"
+              >
+                <span>{t(lang, 'ሙሉ መዋቅር', 'Full Tree')}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -345,6 +397,18 @@ export function DashboardView() {
           </div>
         </div>
       </div>
+
+      <VacancyReportPrintModal
+        orgUnits={state.orgUnits}
+        orgPositions={state.orgPositions ?? []}
+        personnel={state.personnel}
+        candidates={state.candidates}
+        lang={lang}
+        open={showVacancyReportModal}
+        onClose={() => setShowVacancyReportModal(false)}
+        onExported={showToast}
+        initialScope={selectedVacancyScope}
+      />
     </div>
   );
 }

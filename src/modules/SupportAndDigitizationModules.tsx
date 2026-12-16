@@ -32,6 +32,10 @@ import { ReportExportToolbar } from '../components/ReportExportToolbar';
 import { ReportTableData } from '../utils/reportExport';
 import { WorkforcePlanningCenter } from '../components/WorkforcePlanningCenter';
 import { RecruitDashboardPrintModal } from '../components/RecruitDashboardPrintModal';
+import {
+  VacancyReportPrintModal,
+  buildVacancyCommandReportData,
+} from '../components/VacancyReportPrintModal';
 import { ArchiveDocument, ClearanceLevel, ClearanceRecord, SelfServiceRequest } from '../types/erp';
 import { RECRUIT_TRAINING_CENTERS } from '../data/seedData';
 import {
@@ -702,6 +706,7 @@ export function ReportsModule() {
   const [selectedReportKey, setSelectedReportKey] = useState<
     | 'personnel'
     | 'organization'
+    | 'vacanciesCommand'
     | 'recruitQuota'
     | 'recruitGantt'
     | 'payroll'
@@ -720,6 +725,9 @@ export function ReportsModule() {
       ''
   );
   const [showRecruitDashboardPrint, setShowRecruitDashboardPrint] = useState(false);
+  const [showVacancyReportPrint, setShowVacancyReportPrint] = useState(false);
+  const [vacancyCommandScope, setVacancyCommandScope] = useState<string>('ALL');
+  const commandUnits = state.orgUnits.filter((u) => u.level === 'Command');
 
   const activeRecruitReportPlan =
     (state.recruitQuotaPlans ?? []).find((p) => p.id === selectedQuotaPlanId) ??
@@ -877,6 +885,13 @@ export function ReportsModule() {
         u.actualCount - u.authorizedCount,
       ]),
     },
+    vacanciesCommand: buildVacancyCommandReportData({
+      orgUnits: state.orgUnits,
+      orgPositions: state.orgPositions ?? [],
+      personnel: state.personnel,
+      lang,
+      scope: vacancyCommandScope,
+    }),
     recruitQuota: (() => {
       const plans = state.recruitQuotaPlans ?? [];
       const activeQuotaPlan =
@@ -1381,6 +1396,7 @@ export function ReportsModule() {
           >
             <option value="personnel">{t(lang, '01. የአባላት ዋና ሪፖርት', '01. Personnel Roster Report')}</option>
             <option value="organization">{t(lang, '02. አደረጃጀት እና መደብ ሪፖርት', '02. Organization & Establishment')}</option>
+            <option value="vacanciesCommand">{t(lang, '02b. የዕዞች ክፍት መደቦች እና የቅጥር ሪፖርት (በእያንዳንዱ ዕዝ)', '02b. Command Vacancies & Recruitment Report (Per Command)')}</option>
             <option value="recruitQuota">{t(lang, '03. የምልምል ቅጥር ዕቅድ ሪፖርት (ክልል→ዞን)', '03. Recruit Quota Plan (Region→Zone)')}</option>
             <option value="recruitGantt">{t(lang, '03b. ዓመታዊ የምልምል ቅጥር ዕቅድ እና ጋንት ሪፖርት (ደረጃ+ክልል+ዞን)', '03b. Annual Recruit Plan & Gantt Report (Phase+Region+Zone)')}</option>
             <option value="payroll">{t(lang, '12. የደመወዝ ክፍያ ሪፖርት', '12. Payroll & Allowances Report')}</option>
@@ -1435,6 +1451,47 @@ export function ReportsModule() {
               )}
             </>
           )}
+          {(selectedReportKey === 'vacanciesCommand' || selectedReportKey === 'organization') && (
+            <>
+              <select
+                aria-label={t(lang, 'ዕዝ ይምረጡ', 'Select Command')}
+                value={vacancyCommandScope}
+                onChange={(e) => setVacancyCommandScope(e.target.value)}
+                className="mt-2 w-full border border-slate-300 px-3 py-1.5 text-xs bg-white text-slate-800"
+              >
+                <option value="ALL">
+                  {t(lang, `ሁሉም ዕዞች (${commandUnits.length})`, `All Commands (${commandUnits.length})`)}
+                </option>
+                <option value="NORTH_AIR">
+                  {t(lang, 'ሰሜን እና አየር ኃይል (አስቸኳይ ቅጥር)', 'North & Air Force (Priority Recruitment)')}
+                </option>
+                <optgroup label={t(lang, 'እያንዳንዱ ዕዝ (Individual Command)', 'Individual Commands')}>
+                  {commandUnits.map((cmd) => {
+                    const diff = cmd.actualCount - cmd.authorizedCount;
+                    const statusSummary =
+                      diff < 0
+                        ? t(lang, `${Math.abs(diff).toLocaleString()} ክፍት`, `${Math.abs(diff).toLocaleString()} vac`)
+                        : diff > 0
+                          ? t(lang, `+${diff.toLocaleString()} ትርፍ`, `+${diff.toLocaleString()} sur`)
+                          : t(lang, 'ተሟልቷል', 'Full');
+                    return (
+                      <option key={cmd.id} value={cmd.id}>
+                        {`[${cmd.code}] ${lang === 'am' ? cmd.nameAm : cmd.nameEn} — ${statusSummary}`}
+                      </option>
+                    );
+                  })}
+                </optgroup>
+              </select>
+              <button
+                type="button"
+                onClick={() => setShowVacancyReportPrint(true)}
+                className="mt-2 w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#1B4332] text-white hover:bg-[#143326] whitespace-nowrap"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>{t(lang, 'የተመረጠው ዕዝ PDF ሪፖርት አሳይ', 'Open Selected Command PDF Report')}</span>
+              </button>
+            </>
+          )}
           {selectedReportKey === 'heirs' && (
             <select
               value={heirMemberId}
@@ -1465,6 +1522,16 @@ export function ReportsModule() {
             </div>
           </div>
           <div className="flex items-center gap-3 shrink-0">
+            {(selectedReportKey === 'vacanciesCommand' || selectedReportKey === 'organization') && (
+              <button
+                type="button"
+                onClick={() => setShowVacancyReportPrint(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#1B4332] text-white hover:bg-[#143326] whitespace-nowrap"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>{t(lang, 'የክፍት መደቦች PDF ሪፖርት (በዕዝ)', 'Command Vacancy PDF Report')}</span>
+              </button>
+            )}
             {(selectedReportKey === 'recruitQuota' || selectedReportKey === 'recruitGantt') &&
               activeRecruitReportPlan && (
                 <button
@@ -1511,6 +1578,18 @@ export function ReportsModule() {
           onExported={showToast}
         />
       )}
+
+      <VacancyReportPrintModal
+        orgUnits={state.orgUnits}
+        orgPositions={state.orgPositions ?? []}
+        personnel={state.personnel}
+        candidates={state.candidates}
+        lang={lang}
+        open={showVacancyReportPrint}
+        onClose={() => setShowVacancyReportPrint(false)}
+        onExported={showToast}
+        initialScope={vacancyCommandScope}
+      />
     </div>
   );
 }
