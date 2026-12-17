@@ -7,6 +7,7 @@ import {
   isoToEthiopic,
 } from './ethiopianCalendar';
 import { calculateFiscalServiceDuration, getFiscalYearFromIso } from './servicePayment';
+import { resolveOrgRankSpec } from './assignmentRules';
 
 export interface RankRetirementRule {
   code: string;
@@ -266,6 +267,17 @@ export function getRankHierarchyOrder(
 ): number {
   const hasAny = [rankAm, rankEn, rankCode].some((v) => (v ?? '').trim().length > 0);
   if (!hasAny) return -1;
+
+  const spec = resolveOrgRankSpec({ rankAm, rankEn, rankCode });
+  if (spec) return spec.level;
+
+  // Preserve relative order if unmapped numeric RANK_ID (e.g. R1, R2...) is still present
+  const codeTrim = (rankCode ?? '').trim();
+  const numCodeMatch = codeTrim.match(/^R(\d+)$/i);
+  if (numCodeMatch) {
+    return -1 + Math.min(0.99, Number(numCodeMatch[1]) * 0.001);
+  }
+
   const resolved = resolveRankRetirementRule(rankAm, rankEn, rankCode);
   return ENDF_RANK_RETIREMENT_RULES.findIndex((r) => r.code === resolved.code);
 }

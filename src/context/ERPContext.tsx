@@ -37,7 +37,8 @@ import {
   ALL_ENDF_DEPARTMENT_POSITIONS,
   ALL_ENDF_DEPARTMENT_UNITS,
 } from '../data/allDepartmentsSeed';
-import { generatePermanentMilitaryId } from '../data/ethiopiaLocations';
+import { generatePermanentMilitaryId, generateTempRecruitId } from '../data/ethiopiaLocations';
+import { OracleImportPreparedRow } from '../utils/oracleImport';
 import { normalizeRecruitQuotaPlan } from '../data/recruitQuotaSeed';
 import { calculateEthiopianIncomeTax } from '../utils/servicePayment';
 import { formatDualDate, isoToEthiopic } from '../utils/ethiopianCalendar';
@@ -223,6 +224,11 @@ interface ERPContextValue {
   createRecruitQuotaPlan: (plan: Omit<RecruitQuotaPlan, 'id' | 'createdAt'>) => void;
   updateRecruitQuotaPlan: (id: string, patch: Partial<RecruitQuotaPlan>) => void;
   deleteRecruitQuotaPlan: (id: string) => void;
+  importOracleContracts: (params: {
+    rows: OracleImportPreparedRow[];
+    targetType: 'personnel' | 'candidates';
+    skipDuplicates: boolean;
+  }) => { importedCount: number; skippedCount: number };
 
   // M04 Promotions CRUD
   createPromotion: (promo: Omit<PromotionCase, 'id'>) => void;
@@ -1629,6 +1635,272 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
     [commitState, msgDeleted, showToast]
   );
 
+  const importOracleContracts = useCallback(
+    ({
+      rows,
+      targetType,
+      skipDuplicates,
+    }: {
+      rows: OracleImportPreparedRow[];
+      targetType: 'personnel' | 'candidates';
+      skipDuplicates: boolean;
+    }): { importedCount: number; skippedCount: number } => {
+      const validRows = rows.filter((r) => r.valid);
+      if (validRows.length === 0) return { importedCount: 0, skippedCount: rows.length };
+
+      let importedCount = 0;
+      let skippedCount = rows.length - validRows.length;
+      const nowMs = Date.now();
+
+      commitState(
+        (prev) => {
+          const usedIds = new Set<string>(collectUsedPersonIds(prev).map((x) => x.toLowerCase()));
+          const usedNationalIds = new Set<string>(
+            prev.personnel.map((p) => p.nationalId.trim().toLowerCase()).filter(Boolean)
+          );
+
+          const addedPersonnel: PersonnelRecord[] = [];
+          const addedPayroll: PayrollEntry[] = [];
+          const addedCandidates: CandidateRecord[] = [];
+          const unitIncrements = new Map<string, number>();
+
+          validRows.forEach((row, idx) => {
+            const rawMilId = row.militaryId.trim();
+            const isDupId = rawMilId ? usedIds.has(rawMilId.toLowerCase()) : false;
+            const isDupNat =
+              row.nationalId.trim() && usedNationalIds.has(row.nationalId.trim().toLowerCase());
+
+            if ((isDupId || isDupNat) && skipDuplicates) {
+              skippedCount++;
+              return;
+            }
+
+            if (targetType === 'personnel') {
+              const allKnown = Array.from(usedIds);
+              const assignedMilId =
+                rawMilId && !usedIds.has(rawMilId.toLowerCase())
+                  ? rawMilId
+                  : generatePermanentMilitaryId({
+                      existingMilitaryIds: allKnown,
+                      entryDateIso: row.contractDateIso,
+                    });
+              usedIds.add(assignedMilId.toLowerCase());
+
+              const assignedNatId =
+                row.nationalId.trim() && !usedNationalIds.has(row.nationalId.trim().toLowerCase())
+                  ? row.nationalId.trim()
+                  : `FIN-OR10-${String(1000 + ((nowMs + idx) % 8999))}-${row.contractDateIso.slice(0, 4)}`;
+              usedNationalIds.add(assignedNatId.toLowerCase());
+
+              const assignedBank =
+                row.bankAccount.trim() || `CBE-1000${String(100000000 + ((nowMs + idx * 17) % 899999999))}`;
+
+              const newPerId = `per-or10-${nowMs}-${idx}`;
+              const birthYear = Number(row.birthDateIso.slice(0, 4)) || 1998;
+              const contractYear = Number(row.contractDateIso.slice(0, 4)) || new Date().getFullYear();
+              const effectiveRankDate =
+                row.currentRankDateIso || row.referenceDateIso || row.contractDateIso;
+              const rankYear = Number(effectiveRankDate.slice(0, 4)) || contractYear;
+              const approxYears = Math.max(0.1, Number((new Date().getFullYear() - rankYear).toFixed(1)));
+              const tax = calculateEthiopianIncomeTax(row.baseSalaryETB).tax;
+              const pension = Math.round(row.baseSalaryETB * 0.07);
+
+              const fullPlaceAm = [row.kebeleAm, row.woredaAm, row.zoneAm, row.regionAm]
+                .filter(Boolean)
+                .join('፣ ');
+
+              addedPersonnel.push({
+                id: newPerId,
+                militaryId: assignedMilId,
+                previousTempId: rawMilId && rawMilId !== assignedMilId ? rawMilId : undefined,
+                fullNameAm: row.fullNameAm,
+                fullNameEn: row.fullNameEn,
+                photoUrl: PORTRAIT_ENLISTED,
+                gender: row.gender,
+                birthDate: birthYear > 1940 ? row.birthDateIso : '1998-01-10',
+                birthPlaceAm: fullPlaceAm || row.regionAm,
+                birthPlaceEn: fullPlaceAm || row.regionAm,
+                regionAm: row.regionAm,
+                regionEn: row.regionAm,
+                zoneAm: row.zoneAm || undefined,
+                zoneEn: row.zoneAm || undefined,
+                woredaAm: row.woredaAm || undefined,
+                woredaEn: row.woredaAm || undefined,
+                kebeleAm: row.kebeleAm || undefined,
+                kebeleEn: row.kebeleAm || undefined,
+                religionAm: 'በፖሊሲ የተገደበ',
+                religionEn: 'Policy Restricted',
+                nationalId: assignedNatId,
+                bankAccount: assignedBank,
+                phone: row.phone,
+                addressAm: row.unitNameAm,
+                addressEn: row.unitNameEn,
+                educationAm: row.educationAm,
+                educationEn: row.educationAm,
+                professionAm: row.positionAm,
+                professionEn: row.positionAm,
+                languages: ['አማርኛ', 'English'],
+                biometricStatus: 'Enrolled',
+                biometricHash: `ORACLE10G-IMP-${nowMs}-${idx}`,
+                rankCode: row.rankCode,
+                rankAm: row.rankAm,
+                rankEn: row.rankEn,
+                yearsInRank: approxYears,
+                currentRankDate: effectiveRankDate,
+                serviceStartDate: row.contractDateIso,
+                oathDate: row.contractDateIso,
+                unitId: row.unitId,
+                unitNameAm: row.unitNameAm,
+                unitNameEn: row.unitNameEn,
+                commandAm: row.commandAm,
+                commandEn: row.commandEn,
+                positionAm: row.positionAm,
+                positionEn: row.positionAm,
+                clearanceLevel: 'Confidential',
+                fitnessCategory: row.fitnessCategory,
+                status: row.status,
+                baseSalaryETB: row.baseSalaryETB,
+                dutyAllowanceETB: row.dutyAllowanceETB,
+                latestAppraisalScore: 85,
+                leaveBalanceDays: 30,
+                nationId: row.nationId || undefined,
+                referenceNo: row.referenceNo || undefined,
+                referenceDate: row.referenceDateIso || undefined,
+                sortByName: row.sortByName || undefined,
+                remark: row.remark || undefined,
+                maritalStatus: row.maritalStatus || undefined,
+                armyType: row.armyType || undefined,
+                erken: row.erken || undefined,
+                pensionCode: row.pensionCode || undefined,
+                educationType: row.educationType || undefined,
+                rankIdRaw: row.rankIdRaw || undefined,
+                healthStatusRaw: row.healthStatusRaw || undefined,
+                currentStatusRaw: row.currentStatusRaw || undefined,
+                changeHistory: [
+                  {
+                    id: `ch-or10-${nowMs}-${idx}`,
+                    timestamp: new Date().toISOString(),
+                    actor: ROLE_LABELS[role].am,
+                    field: 'Oracle 10g ቴብል የቅጥር ውል ማስገቢያ (Contract Import)',
+                    oldValue: rawMilId || 'Oracle 10g',
+                    newValue: row.referenceNo
+                      ? `${assignedMilId} (Ref: ${row.referenceNo})`
+                      : assignedMilId,
+                  },
+                ],
+              });
+
+              addedPayroll.push({
+                id: `pay-or10-${nowMs}-${idx}`,
+                personnelId: newPerId,
+                militaryId: assignedMilId,
+                memberNameAm: row.fullNameAm,
+                memberNameEn: row.fullNameEn,
+                rankAm: row.rankAm,
+                rankEn: row.rankEn,
+                bankAccount: assignedBank,
+                basePay: row.baseSalaryETB,
+                dutyAllowance: row.dutyAllowanceETB,
+                incomeTax: tax,
+                pensionEmployee: pension,
+                loanDeduction: 0,
+                netPay: row.baseSalaryETB + row.dutyAllowanceETB - tax - pension,
+                financeSynced: false,
+              });
+
+              unitIncrements.set(row.unitId, (unitIncrements.get(row.unitId) ?? 0) + 1);
+              importedCount++;
+            } else {
+              const allKnown = Array.from(usedIds);
+              const assignedTempId =
+                rawMilId && !usedIds.has(rawMilId.toLowerCase())
+                  ? rawMilId
+                  : generateTempRecruitId({
+                      regionAm: row.regionAm,
+                      zoneAm: row.zoneAm,
+                      woredaAm: row.woredaAm,
+                      trainingCenterCode: RECRUIT_TRAINING_CENTERS[0].code,
+                      intakeRound: '38',
+                      existingCodes: allKnown,
+                      entryDateIso: row.contractDateIso,
+                    });
+              usedIds.add(assignedTempId.toLowerCase());
+
+              const tcTarget =
+                RECRUIT_TRAINING_CENTERS.find((tc) => tc.orgUnitId === row.unitId)?.id ??
+                RECRUIT_TRAINING_CENTERS[0].id;
+
+              addedCandidates.push({
+                id: `cand-or10-${nowMs}-${idx}`,
+                applicantCode: assignedTempId,
+                intakeRound: '38',
+                fullNameAm: row.fullNameAm,
+                fullNameEn: row.fullNameEn,
+                gender: row.gender,
+                birthDate: row.birthDateIso,
+                regionAm: row.regionAm,
+                regionEn: row.regionAm,
+                zoneAm: row.zoneAm || undefined,
+                zoneEn: row.zoneAm || undefined,
+                woredaAm: row.woredaAm || undefined,
+                woredaEn: row.woredaAm || undefined,
+                kebeleAm: row.kebeleAm || undefined,
+                kebeleEn: row.kebeleAm || undefined,
+                educationAm: row.educationAm,
+                educationEn: row.educationAm,
+                medicalScore: 90,
+                fitnessScore: 90,
+                academicScore: 86,
+                vettingStatus: 'Fit',
+                oathSigned: Boolean(row.contractDateIso),
+                oathDate: row.contractDateIso,
+                targetUnitId: tcTarget,
+                status: 'Ready to Enlist',
+              });
+              importedCount++;
+            }
+          });
+
+          if (targetType === 'personnel' && addedPersonnel.length > 0) {
+            const nextPersonnel = [...addedPersonnel, ...prev.personnel];
+            const bumpedUnits = prev.orgUnits.map((u) => {
+              const inc = unitIncrements.get(u.id) ?? 0;
+              return inc > 0 ? { ...u, actualCount: u.actualCount + inc } : u;
+            });
+            return {
+              ...prev,
+              personnel: nextPersonnel,
+              payrollEntries: [...addedPayroll, ...prev.payrollEntries],
+              orgUnits: reconcileMosOrgCounts(bumpedUnits, prev.orgPositions ?? [], nextPersonnel),
+            };
+          }
+
+          if (targetType === 'candidates' && addedCandidates.length > 0) {
+            return {
+              ...prev,
+              candidates: [...addedCandidates, ...prev.candidates],
+            };
+          }
+
+          return prev;
+        },
+        {
+          module: targetType === 'personnel' ? 'Personnel Master' : 'Recruitment & Vetting',
+          action: 'IMPORT_ORACLE_10G_CONTRACTS',
+          target: `${validRows.length} rows -> ${targetType}`,
+        }
+      );
+
+      showToast(
+        lang === 'am'
+          ? `ከOracle 10g ቴብል ${importedCount} የቅጥር ውል መዝገቦች በተሳካ ሁኔታ ገብተዋል`
+          : `Successfully imported ${importedCount} Oracle 10g contract records`
+      );
+      return { importedCount, skippedCount };
+    },
+    [commitState, lang, role, showToast]
+  );
+
   // M04 Promotions CRUD
   const createPromotion = useCallback(
     (promo: Omit<PromotionCase, 'id'>) => {
@@ -2947,6 +3219,7 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
         createRecruitQuotaPlan,
         updateRecruitQuotaPlan,
         deleteRecruitQuotaPlan,
+        importOracleContracts,
         createPromotion,
         updatePromotion,
         deletePromotion,

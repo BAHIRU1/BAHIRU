@@ -12,12 +12,14 @@ import {
   Pencil,
   Trash2,
   Mail,
+  Database,
 } from 'lucide-react';
 import { useERP } from '../context/ERPContext';
 import { ROLE_LABELS, t } from '../i18n/translations';
 import { formatDualDate, formatEthiopicDateTime } from '../utils/ethiopianCalendar';
 import { ModuleHeader, StatusText } from '../components/UIPrimitives';
 import { ReportExportToolbar } from '../components/ReportExportToolbar';
+import { OracleDataImportModal } from '../components/OracleDataImportModal';
 import { ModuleId, UserRole, WorkflowItem } from '../types/erp';
 
 export function RBACModule() {
@@ -250,6 +252,7 @@ export function IntegrationsModule() {
     triggerBackup,
     setActiveModule,
   } = useERP();
+  const [showOracleImport, setShowOracleImport] = useState(false);
 
   const integrations = [
     {
@@ -425,6 +428,30 @@ export function IntegrationsModule() {
         </button>
       </div>
 
+      <div className="border border-slate-200 bg-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <Database className="h-4 w-4 text-[#1B4332]" />
+            <span>{t(lang, 'ከOracle 10g ቴብል የአባላት የቅጥር ውል ዳታ ማስገቢያ (Data Migration)', 'Oracle 10g Table & Contract Importer')}</span>
+          </div>
+          <p className="text-xs text-slate-600">
+            {t(
+              lang,
+              'ከOracle 10g ዳታቤዝ በCSV, TSV ወይም SQL INSERT የተላኩ የአባላት የቅጥር ውል ቴብሎችን በቀጥታ ወደ ሞጁል 01 እና 03 ያስገቡ።',
+              'Import legacy member contract tables exported from Oracle 10g (CSV, TSV, or SQL INSERT dumps) directly into Modules 01 & 03.'
+            )}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowOracleImport(true)}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#1B4332] text-white hover:bg-[#143326] whitespace-nowrap shrink-0"
+        >
+          <Database className="h-3.5 w-3.5" />
+          <span>{t(lang, 'ከOracle 10g ዳታ አስገባ', 'Open Oracle 10g Importer')}</span>
+        </button>
+      </div>
+
       <div className="border border-slate-200 bg-white overflow-x-auto">
         <div className="border-b border-slate-200 px-5 py-3.5 text-sm font-semibold text-slate-900">{t(lang, 'የውስጥ እና የአጋር ተቋማት ውህደቶች', 'ERP & Institutional Integrations')}</div>
         <table className="w-full text-left border-collapse">
@@ -467,6 +494,12 @@ export function IntegrationsModule() {
           ))}
         </div>
       </div>
+
+      <OracleDataImportModal
+        open={showOracleImport}
+        onClose={() => setShowOracleImport(false)}
+        defaultTarget="personnel"
+      />
     </div>
   );
 }

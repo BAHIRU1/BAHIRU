@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Award, ArrowRightLeft, GraduationCap, UserCheck, AlertTriangle, Plus, Pencil, Trash2 } from 'lucide-react';
+import { Award, ArrowRightLeft, GraduationCap, UserCheck, AlertTriangle, Plus, Pencil, Trash2, Database } from 'lucide-react';
 import { collectUsedPersonIds, isPersonIdTaken, useERP } from '../context/ERPContext';
 import { t } from '../i18n/translations';
 import { formatDualDate, formatEthiopicShort, isoToEthiopic } from '../utils/ethiopianCalendar';
@@ -18,6 +18,7 @@ import { RECRUIT_TRAINING_CENTERS } from '../data/seedData';
 import { CandidateRecord, PromotionCase, TrainingRecord, TransferOrder } from '../types/erp';
 import { OrgBilletSelector } from '../components/OrgBilletSelector';
 import { RecruitQuotaPlanPanel } from '../components/RecruitQuotaPlanPanel';
+import { OracleDataImportModal } from '../components/OracleDataImportModal';
 
 const EMPTY_LOCATION: AdminLocationValue = {
   regionAm: '',
@@ -45,6 +46,7 @@ export function RecruitmentModule() {
   } = useERP();
   const [activeTab, setActiveTab] = useState<'quotaPlan' | 'candidates'>('quotaPlan');
   const [showAdd, setShowAdd] = useState(false);
+  const [showOracleImport, setShowOracleImport] = useState(false);
   const [editing, setEditing] = useState<CandidateRecord | null>(null);
   const [oathCandidate, setOathCandidate] = useState<CandidateRecord | null>(null);
   const [contractDateIso, setContractDateIso] = useState<string>(new Date().toISOString().slice(0, 10));
@@ -235,6 +237,14 @@ export function RecruitmentModule() {
             {activeTab === 'candidates' && (
               <ReportExportToolbar report={report} lang={lang} onExported={showToast} />
             )}
+            <button
+              type="button"
+              onClick={() => setShowOracleImport(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              <Database className="h-3.5 w-3.5 text-[#1B4332]" />
+              <span>{t(lang, 'ከOracle 10g አስገባ', 'Import Oracle 10g')}</span>
+            </button>
             <button
               onClick={() => {
                 setFormError(null);
@@ -696,6 +706,12 @@ export function RecruitmentModule() {
       </div>
         </>
       )}
+
+      <OracleDataImportModal
+        open={showOracleImport}
+        onClose={() => setShowOracleImport(false)}
+        defaultTarget="personnel"
+      />
     </div>
   );
 }

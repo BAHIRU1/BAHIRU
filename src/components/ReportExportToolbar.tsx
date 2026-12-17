@@ -125,7 +125,11 @@ export function ReportExportToolbar({
             id="official-print-sheet"
             className="fixed inset-0 z-50 bg-slate-900/60 overflow-y-auto p-4 sm:p-8 flex justify-center items-start"
           >
-            <div className="bg-white w-full max-w-5xl border border-slate-300 shadow-xl p-6 sm:p-10 space-y-6">
+            <div
+              className={`bg-white w-full border border-slate-300 shadow-xl p-6 sm:p-10 space-y-6 ${
+                report.headers.length >= 9 ? 'max-w-6xl' : 'max-w-5xl'
+              }`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-4 no-print">
                 <div className="text-sm font-semibold text-slate-900">
                   {t(lang, 'የPDF እና የፕሪንተር ቅድመ እይታ', 'Official PDF & Print Preview')}
@@ -215,11 +219,20 @@ export function ReportExportToolbar({
                 </div>
 
                 <div data-pdf-block className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse border border-slate-300 text-xs">
+                  <table
+                    className={`w-full text-left border-collapse border border-slate-300 ${
+                      report.headers.length >= 9 ? 'text-[11px]' : 'text-xs'
+                    }`}
+                  >
                     <thead>
                       <tr className="bg-slate-100 text-slate-900 font-semibold">
                         {report.headers.map((h, i) => (
-                          <th key={i} className="border border-slate-300 px-3 py-2">
+                          <th
+                            key={i}
+                            className={`border border-slate-300 ${
+                              report.headers.length >= 9 ? 'px-2 py-1.5' : 'px-3 py-2'
+                            }`}
+                          >
                             {h}
                           </th>
                         ))}
@@ -229,7 +242,12 @@ export function ReportExportToolbar({
                       {report.rows.map((row, rIdx) => (
                         <tr key={rIdx} className={rIdx % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'}>
                           {row.map((cell, cIdx) => (
-                            <td key={cIdx} className="border border-slate-300 px-3 py-2">
+                            <td
+                              key={cIdx}
+                              className={`border border-slate-300 ${
+                                report.headers.length >= 9 ? 'px-2 py-1.5' : 'px-3 py-2'
+                              }`}
+                            >
                               {cell}
                             </td>
                           ))}

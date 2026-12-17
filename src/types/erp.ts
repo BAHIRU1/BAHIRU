@@ -112,6 +112,19 @@ export interface PersonnelRecord {
   dutyAllowanceETB: number;
   latestAppraisalScore: number;
   leaveBalanceDays: number;
+  nationId?: string;
+  referenceNo?: string;
+  referenceDate?: string;
+  sortByName?: string;
+  remark?: string;
+  maritalStatus?: string;
+  armyType?: string;
+  erken?: string;
+  pensionCode?: string;
+  educationType?: string;
+  rankIdRaw?: string;
+  healthStatusRaw?: string;
+  currentStatusRaw?: string;
   changeHistory: ChangeHistoryItem[];
 }
 
