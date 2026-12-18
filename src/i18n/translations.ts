@@ -88,6 +88,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: 'archive', num: '17', am: 'ማህደር እና ዲጂታላይዜሽን', en: 'Archive & Digitization' },
       { id: 'reports', num: '18', am: 'ሪፖርት እና መላኪያ', en: 'Reports & Exports' },
       { id: 'selfservice', num: '19', am: 'የራስ-አገልግሎት ፖርታል', en: 'Self-Service Portal' },
+      { id: 'credentials', num: '24', am: 'መታወቂያ እና መንጃ ፍቃድ', en: 'Defense ID & Driving License' },
     ],
   },
   {

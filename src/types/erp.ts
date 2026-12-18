@@ -31,6 +31,7 @@ export type ModuleId =
   | 'archive'
   | 'reports'
   | 'selfservice'
+  | 'credentials'
   | 'rbac'
   | 'workflow'
   | 'integrations'
@@ -553,6 +554,118 @@ export interface RecruitQuotaPlan {
   regions: RecruitRegionAllocation[];
 }
 
+export type BloodGroup = 'A+' | 'A-' | 'B+' | 'B-' | 'AB+' | 'AB-' | 'O+' | 'O-';
+
+export type MilitaryIdCardCategory =
+  | 'Active Duty'
+  | 'Command Staff'
+  | 'Reserve'
+  | 'Veteran'
+  | 'Defense Civilian';
+
+export type CredentialCardStatus = 'Active' | 'Expiring Soon' | 'Suspended' | 'Revoked' | 'Lost';
+
+export interface MilitaryIdCard {
+  id: string;
+  cardNumber: string;
+  barcodeValue: string;
+  personnelId: string;
+  militaryId: string;
+  fullNameAm: string;
+  fullNameEn: string;
+  rankAm: string;
+  rankEn: string;
+  rankCode: string;
+  photoUrl: string;
+  gender: 'M' | 'F';
+  birthDate: string;
+  nationalId: string;
+  unitNameAm: string;
+  unitNameEn: string;
+  commandAm: string;
+  commandEn: string;
+  positionAm: string;
+  positionEn: string;
+  clearanceLevel: ClearanceLevel;
+  bloodGroup: BloodGroup;
+  cardCategory: MilitaryIdCardCategory;
+  issueDate: string;
+  expiryDate: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  issuingAuthorityAm: string;
+  issuingAuthorityEn: string;
+  status: CredentialCardStatus;
+  statusReasonAm?: string;
+  statusReasonEn?: string;
+  lastPrintedAt?: string;
+}
+
+export type DrivingLicenseClassCode = 'M1' | 'A1' | 'D1' | 'D2' | 'D3' | 'H4' | 'S5';
+
+export type DefenseLicenseTierCode =
+  | 'AUTO_RED'
+  | 'D1_H1_YELLOW'
+  | 'D2_H2_F1_BLUE'
+  | 'D3_H3_F2_GREEN'
+  | 'MACHINERY_BROWN'
+  | 'SPECIAL_CIVIL_WHITE';
+
+export interface LicenseViolationEntry {
+  id: string;
+  date: string;
+  descriptionAm: string;
+  descriptionEn: string;
+  points: number;
+  recordedBy: string;
+}
+
+export interface MilitaryDrivingLicense {
+  id: string;
+  licenseNumber: string;
+  barcodeValue: string;
+  personnelId: string;
+  militaryId: string;
+  fullNameAm: string;
+  fullNameEn: string;
+  rankAm: string;
+  rankEn: string;
+  photoUrl: string;
+  gender?: 'M' | 'F';
+  birthDate: string;
+  bloodGroup: BloodGroup;
+  unitNameAm: string;
+  unitNameEn: string;
+  licenseTier?: DefenseLicenseTierCode;
+  licenseGradeLabelAm?: string;
+  licenseGradeLabelEn?: string;
+  vehicleClasses: DrivingLicenseClassCode[];
+  transmissionType: 'Manual & Auto' | 'Automatic Only';
+  medicalFitnessNoteAm: string;
+  medicalFitnessNoteEn: string;
+  requiresCorrectiveLenses: boolean;
+  demeritPoints: number;
+  violations: LicenseViolationEntry[];
+  issueDate: string;
+  expiryDate: string;
+  emergencyContactName?: string;
+  emergencyRegionAm?: string;
+  emergencyZoneAm?: string;
+  emergencyWoredaAm?: string;
+  emergencyKebeleAm?: string;
+  emergencyContactPhone?: string;
+  driverPhone?: string;
+  authoritySignatoryAm?: string;
+  authoritySignatoryEn?: string;
+  ftaBookletRef?: string;
+  issuingAuthorityAm: string;
+  issuingAuthorityEn: string;
+  status: CredentialCardStatus;
+  statusReasonAm?: string;
+  statusReasonEn?: string;
+  lastPrintedAt?: string;
+}
+
 export interface ERPState {
   personnel: PersonnelRecord[];
   orgUnits: OrgUnit[];
@@ -576,6 +689,8 @@ export interface ERPState {
   auditLogs: AuditLogEntry[];
   selfServiceRequests: SelfServiceRequest[];
   successionPlans?: SuccessionPlanRecord[];
+  idCards?: MilitaryIdCard[];
+  drivingLicenses?: MilitaryDrivingLicense[];
   lastBackupAt: string;
   usedIdRegistry?: string[];
 }

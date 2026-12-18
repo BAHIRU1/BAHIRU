@@ -14,6 +14,7 @@ import {
   ExternalLink,
   AlertTriangle,
   Database,
+  CreditCard,
 } from 'lucide-react';
 import { collectUsedPersonIds, isPersonIdTaken, useERP } from '../context/ERPContext';
 import { t } from '../i18n/translations';
@@ -65,6 +66,7 @@ export function PersonnelModule() {
     deletePersonnel,
     addArchiveDocument,
     openMemberArchive,
+    openMemberCredentials,
     showToast,
   } = useERP();
   const [query, setQuery] = useState('');
@@ -1150,9 +1152,19 @@ export function PersonnelModule() {
                     )}
                     {lang === 'am' ? selected.positionAm : selected.positionEn}
                   </div>
-                  <div className="mt-2 text-xs text-slate-500">
-                    {lang === 'am' ? selected.commandAm : selected.commandEn} ·{' '}
-                    {t(lang, `ብቃት ${selected.fitnessCategory}`, `Fitness ${selected.fitnessCategory}`)}
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                    <span>
+                      {lang === 'am' ? selected.commandAm : selected.commandEn} ·{' '}
+                      {t(lang, `ብቃት ${selected.fitnessCategory}`, `Fitness ${selected.fitnessCategory}`)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openMemberCredentials(selected.id)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium border border-[#1B4332]/40 bg-emerald-950/[0.04] text-[#1B4332] hover:bg-emerald-950/10 whitespace-nowrap"
+                    >
+                      <CreditCard className="h-3 w-3" />
+                      <span>{t(lang, 'መታወቂያ / መንጃ ፍቃድ', 'ID & Driving License')}</span>
+                    </button>
                   </div>
                 </div>
               </div>

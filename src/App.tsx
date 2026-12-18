@@ -39,6 +39,7 @@ import {
   IntegrationsModule,
 } from './modules/SystemAdminModules';
 import { GmailModule } from './modules/GmailModule';
+import { CredentialsModule } from './modules/CredentialsModule';
 
 function ModuleRenderer({ moduleId }: { moduleId: ModuleId }) {
   switch (moduleId) {
@@ -82,6 +83,8 @@ function ModuleRenderer({ moduleId }: { moduleId: ModuleId }) {
       return <ReportsModule />;
     case 'selfservice':
       return <SelfServiceModule />;
+    case 'credentials':
+      return <CredentialsModule />;
     case 'rbac':
       return <RBACModule />;
     case 'workflow':

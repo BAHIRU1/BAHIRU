@@ -13,6 +13,8 @@ import {
   Language,
   LeaveRequest,
   MedicalRecord,
+  MilitaryDrivingLicense,
+  MilitaryIdCard,
   ModuleId,
   OrgJobPosition,
   OrgUnit,
@@ -339,6 +341,17 @@ interface ERPContextValue {
   updateWorkflow: (id: string, patch: Partial<WorkflowItem>) => void;
   deleteWorkflow: (id: string) => void;
   signWorkflow: (workflowId: string) => void;
+
+  // M24 Defense ID Card & Military Driving License CRUD
+  focusedCredentialMemberId: string | null;
+  openMemberCredentials: (personnelId: string) => void;
+  clearFocusedCredentialMemberId: () => void;
+  issueIdCard: (card: Omit<MilitaryIdCard, 'id'>) => string;
+  updateIdCard: (id: string, patch: Partial<MilitaryIdCard>) => void;
+  deleteIdCard: (id: string) => void;
+  issueDrivingLicense: (license: Omit<MilitaryDrivingLicense, 'id'>) => string;
+  updateDrivingLicense: (id: string, patch: Partial<MilitaryDrivingLicense>) => void;
+  deleteDrivingLicense: (id: string) => void;
 }
 
 const ERPContext = createContext<ERPContextValue | null>(null);
@@ -434,6 +447,25 @@ function normalizeERPState(raw: ERPState): ERPState {
         ? raw.recruitQuotaPlans
         : INITIAL_ERP_STATE.recruitQuotaPlans ?? []
     ).map(normalizeRecruitQuotaPlan),
+    idCards: raw.idCards ?? INITIAL_ERP_STATE.idCards ?? [],
+    drivingLicenses: (raw.drivingLicenses ?? INITIAL_ERP_STATE.drivingLicenses ?? []).map((dl) => {
+      const owner = normalizedPersonnel.find((p) => p.id === dl.personnelId);
+      return {
+        ...dl,
+        gender: dl.gender ?? owner?.gender ?? 'M',
+        licenseTier: dl.licenseTier ?? 'AUTO_RED',
+        licenseGradeLabelAm: dl.licenseGradeLabelAm ?? 'አውቶ',
+        licenseGradeLabelEn: dl.licenseGradeLabelEn ?? 'AUTO',
+        emergencyRegionAm: dl.emergencyRegionAm ?? owner?.regionAm ?? '',
+        emergencyZoneAm: dl.emergencyZoneAm ?? owner?.zoneAm ?? '',
+        emergencyWoredaAm: dl.emergencyWoredaAm ?? owner?.woredaAm ?? '',
+        emergencyKebeleAm: dl.emergencyKebeleAm ?? owner?.kebeleAm ?? '',
+        driverPhone: dl.driverPhone ?? owner?.phone ?? '',
+        authoritySignatoryAm:
+          dl.authoritySignatoryAm ?? 'ብ/ጄነራል ተስፋዬ ገብሬ (የትራንስፖርት መምሪያ)',
+        authoritySignatoryEn: dl.authoritySignatoryEn ?? 'Brig. Gen. Tesfaye Gebre',
+      };
+    }),
   };
 
   return {
@@ -559,6 +591,17 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
 
   const clearFocusedArchiveTarget = useCallback(() => {
     setFocusedArchiveTarget(null);
+  }, []);
+
+  const [focusedCredentialMemberId, setFocusedCredentialMemberId] = useState<string | null>(null);
+
+  const openMemberCredentials = useCallback((personnelId: string) => {
+    setFocusedCredentialMemberId(personnelId);
+    setActiveModule('credentials');
+  }, []);
+
+  const clearFocusedCredentialMemberId = useCallback(() => {
+    setFocusedCredentialMemberId(null);
   }, []);
 
   const showToast = useCallback((msg: string) => {
@@ -3181,6 +3224,121 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
     [commitState, lang, showToast]
   );
 
+  // M24 Defense ID Card & Military Driving License CRUD
+  const issueIdCard = useCallback(
+    (card: Omit<MilitaryIdCard, 'id'>) => {
+      const id = `idc-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      commitState(
+        (prev) => ({
+          ...prev,
+          idCards: [{ ...card, id }, ...(prev.idCards ?? [])],
+        }),
+        {
+          module: 'Defense ID & Driving License',
+          action: 'ISSUE_MILITARY_ID_CARD',
+          target: `${card.cardNumber} (${card.militaryId})`,
+        }
+      );
+      showToast(
+        lang === 'am'
+          ? `የመከላከያ መታወቂያ (${card.cardNumber}) በስኬት ወጥቷል`
+          : `Military ID card (${card.cardNumber}) issued`
+      );
+      return id;
+    },
+    [commitState, lang, showToast]
+  );
+
+  const updateIdCard = useCallback(
+    (id: string, patch: Partial<MilitaryIdCard>) => {
+      commitState(
+        (prev) => ({
+          ...prev,
+          idCards: (prev.idCards ?? []).map((c) => (c.id === id ? { ...c, ...patch } : c)),
+        }),
+        { module: 'Defense ID & Driving License', action: 'UPDATE_MILITARY_ID_CARD', target: id }
+      );
+      showToast(msgUpdated);
+    },
+    [commitState, msgUpdated, showToast]
+  );
+
+  const deleteIdCard = useCallback(
+    (id: string) => {
+      commitState(
+        (prev) => ({
+          ...prev,
+          idCards: (prev.idCards ?? []).filter((c) => c.id !== id),
+        }),
+        { module: 'Defense ID & Driving License', action: 'DELETE_MILITARY_ID_CARD', target: id }
+      );
+      showToast(msgDeleted);
+    },
+    [commitState, msgDeleted, showToast]
+  );
+
+  const issueDrivingLicense = useCallback(
+    (license: Omit<MilitaryDrivingLicense, 'id'>) => {
+      const id = `dl-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      commitState(
+        (prev) => ({
+          ...prev,
+          drivingLicenses: [{ ...license, id }, ...(prev.drivingLicenses ?? [])],
+        }),
+        {
+          module: 'Defense ID & Driving License',
+          action: 'ISSUE_MILITARY_DRIVING_LICENSE',
+          target: `${license.licenseNumber} (${license.militaryId})`,
+        }
+      );
+      showToast(
+        lang === 'am'
+          ? `ወታደራዊ መንጃ ፍቃድ (${license.licenseNumber}) በስኬት ወጥቷል`
+          : `Military driving license (${license.licenseNumber}) issued`
+      );
+      return id;
+    },
+    [commitState, lang, showToast]
+  );
+
+  const updateDrivingLicense = useCallback(
+    (id: string, patch: Partial<MilitaryDrivingLicense>) => {
+      commitState(
+        (prev) => ({
+          ...prev,
+          drivingLicenses: (prev.drivingLicenses ?? []).map((l) =>
+            l.id === id ? { ...l, ...patch } : l
+          ),
+        }),
+        {
+          module: 'Defense ID & Driving License',
+          action: 'UPDATE_MILITARY_DRIVING_LICENSE',
+          target: id,
+        }
+      );
+      showToast(msgUpdated);
+    },
+    [commitState, msgUpdated, showToast]
+  );
+
+  const deleteDrivingLicense = useCallback(
+    (id: string) => {
+      commitState(
+        (prev) => ({
+          ...prev,
+          drivingLicenses: (prev.drivingLicenses ?? []).filter((l) => l.id !== id),
+        }),
+        {
+          module: 'Defense ID & Driving License',
+          action: 'DELETE_MILITARY_DRIVING_LICENSE',
+          target: id,
+        }
+      );
+      showToast(msgDeleted);
+    },
+    [commitState, msgDeleted, showToast]
+  );
+
   return (
     <ERPContext.Provider
       value={{
@@ -3283,6 +3441,15 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
         updateWorkflow,
         deleteWorkflow,
         signWorkflow,
+        focusedCredentialMemberId,
+        openMemberCredentials,
+        clearFocusedCredentialMemberId,
+        issueIdCard,
+        updateIdCard,
+        deleteIdCard,
+        issueDrivingLicense,
+        updateDrivingLicense,
+        deleteDrivingLicense,
       }}
     >
       {children}
