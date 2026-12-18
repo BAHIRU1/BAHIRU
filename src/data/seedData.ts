@@ -13,11 +13,12 @@ import {
   buildMilitaryIdBarcodeValue,
 } from '../utils/barcodeGenerator';
 
-export const ENDF_CREST_IMAGE = '/assets/aistudio/Capture_d3cdc479.PNG';
-export const ENDF_CREST_TRANSPARENT = '/assets/endf_crest_transparent.png';
-export const PORTRAIT_SENIOR = '/src/assets/images/portrait_senior_officer_1796280929450.jpg';
-export const PORTRAIT_FEMALE = '/src/assets/images/portrait_female_officer_1796280929244.jpg';
-export const PORTRAIT_ENLISTED = '/src/assets/images/portrait_enlisted_member_1796280928692.jpg';
+const ASSET_BASE = import.meta.env.BASE_URL || '/';
+export const ENDF_CREST_IMAGE = `${ASSET_BASE}assets/aistudio/Capture_d3cdc479.PNG`;
+export const ENDF_CREST_TRANSPARENT = `${ASSET_BASE}assets/endf_crest_transparent.png`;
+export const PORTRAIT_SENIOR = `${ASSET_BASE}src/assets/images/portrait_senior_officer_1796280929450.jpg`;
+export const PORTRAIT_FEMALE = `${ASSET_BASE}src/assets/images/portrait_female_officer_1796280929244.jpg`;
+export const PORTRAIT_ENLISTED = `${ASSET_BASE}src/assets/images/portrait_enlisted_member_1796280928692.jpg`;
 
 export interface TrainingCenterOption {
   id: string;

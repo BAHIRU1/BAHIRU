@@ -403,45 +403,43 @@ export function MilitaryIdCardSheet({
   const catLabel = ID_CATEGORY_LABELS[card.cardCategory];
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+    <div className="flex flex-wrap gap-5 items-start">
       {(side === 'front' || side === 'both') && (
-        <div data-pdf-block className="space-y-1.5">
+        <div data-pdf-block className="w-full max-w-[475px] grow basis-[440px] min-w-0 space-y-1.5">
           <div className="text-[11px] font-medium text-slate-500 flex items-center justify-between">
             <span>{t(lang, 'ፊት ለፊት (Front Side · CR-80)', 'Front Side (ISO CR-80)')}</span>
             <span className="font-mono tabular-nums text-slate-400">{card.cardNumber}</span>
           </div>
 
           <div
-            className="relative w-full max-w-[460px] aspect-[1.586/1] bg-white border border-slate-300 shadow-sm overflow-hidden flex flex-col justify-between select-none"
+            className="relative w-full max-w-[475px] min-h-[298px] bg-white border border-slate-300 shadow-sm flex flex-col justify-between select-none"
             style={{
               backgroundImage:
                 'radial-gradient(circle at 85% 22%, rgba(27,67,50,0.06) 0%, transparent 55%), repeating-linear-gradient(135deg, rgba(15,23,42,0.018) 0px, rgba(15,23,42,0.018) 1px, transparent 1px, transparent 7px)',
             }}
           >
             <div>
-              <div className="bg-[#1B4332] text-white px-3.5 py-2 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <img
-                    src={ENDF_CREST_TRANSPARENT}
-                    alt="ENDF Seal"
-                    referrerPolicy="no-referrer"
-                    className="h-8 w-8 object-contain shrink-0 drop-shadow-xs"
-                  />
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-bold tracking-tight text-white truncate">
-                      የኢትዮጵያ ፌዴራላዊ ዲሞክራሲያዊ ሪፐብሊክ · የሀገር መከላከያ ሚኒስቴር
-                    </div>
-                    <div className="text-[8.5px] font-medium text-emerald-100/90 tracking-wide truncate">
-                      ETHIOPIAN NATIONAL DEFENSE FORCE · MILITARY IDENTITY CARD
-                    </div>
+              <div className="bg-[#1B4332] text-white px-3 py-1.5 flex items-center justify-between gap-2">
+                <div className="shrink-0">
+                  <FdreEmblemSvg className="h-9 w-9 drop-shadow-xs" />
+                </div>
+                <div className="flex-1 min-w-0 text-center">
+                  <div className="text-[9.5px] font-bold tracking-tight text-white leading-tight break-words">
+                    የኢትዮጵያ ፌዴራላዊ ዲሞክራሲያዊ ሪፐብሊክ · የሀገር መከላከያ ሚኒስቴር
+                  </div>
+                  <div className="text-[9.5px] font-bold text-[#F3D287] leading-tight mt-0.5 break-words">
+                    የመከላከያ ሠራዊት መታወቂያ · {catLabel.am}
+                  </div>
+                  <div className="text-[7.5px] font-mono font-medium text-emerald-100/90 tracking-wider leading-tight break-words">
+                    ETHIOPIAN NATIONAL DEFENSE FORCE · {catLabel.en}
                   </div>
                 </div>
-                <div className="text-right shrink-0 border-l border-emerald-700/80 pl-2">
-                  <div className="text-[8px] font-mono text-[#F3D287] font-semibold">
-                    {catLabel.en}
-                  </div>
-                  <div className="text-[9px] text-white font-medium">{catLabel.am}</div>
-                </div>
+                <img
+                  src={ENDF_CREST_TRANSPARENT}
+                  alt="ENDF Seal"
+                  referrerPolicy="no-referrer"
+                  className="h-10 w-10 object-contain shrink-0 drop-shadow-xs"
+                />
               </div>
               <div className="grid grid-cols-3 h-[3px]">
                 <div className="bg-[#078930]" />
@@ -483,7 +481,7 @@ export function MilitaryIdCardSheet({
                     <div className="text-[8.5px] text-slate-500">
                       {t(lang, 'ማዕረግ / Rank', 'Rank / ማዕረግ')}
                     </div>
-                    <div className="text-[11.5px] font-bold text-[#1B4332] leading-tight truncate">
+                    <div className="text-[11px] font-bold text-[#1B4332] leading-tight break-words">
                       {card.rankAm} <span className="font-normal text-slate-500">·</span>{' '}
                       <span className="text-[10px] font-semibold text-slate-800">{card.rankEn}</span>
                     </div>
@@ -493,10 +491,10 @@ export function MilitaryIdCardSheet({
                     <div className="text-[8.5px] text-slate-500">
                       {t(lang, 'ሙሉ ስም / Full Name', 'Full Name / ሙሉ ስም')}
                     </div>
-                    <div className="text-[12.5px] font-bold text-slate-900 leading-tight truncate">
+                    <div className="text-[12px] font-bold text-slate-900 leading-tight break-words">
                       {card.fullNameAm}
                     </div>
-                    <div className="text-[10px] font-medium text-slate-700 leading-tight truncate">
+                    <div className="text-[10px] font-medium text-slate-700 leading-tight break-words">
                       {card.fullNameEn}
                     </div>
                   </div>
@@ -506,7 +504,7 @@ export function MilitaryIdCardSheet({
                       <div className="text-[8px] text-slate-500">
                         {t(lang, 'ዕዝ / ክፍል', 'Command / Unit')}
                       </div>
-                      <div className="text-[9.5px] font-semibold text-slate-800 truncate">
+                      <div className="text-[9.5px] font-semibold text-slate-800 leading-tight break-words">
                         {lang === 'am' ? card.unitNameAm : card.unitNameEn}
                       </div>
                     </div>
@@ -514,7 +512,7 @@ export function MilitaryIdCardSheet({
                       <div className="text-[8px] text-slate-500">
                         {t(lang, 'ሚስጥር ደረጃ', 'Clearance')}
                       </div>
-                      <div className="text-[9.5px] font-mono font-semibold text-slate-900 truncate">
+                      <div className="text-[9.5px] font-mono font-semibold text-slate-900 leading-tight break-words">
                         {card.clearanceLevel}
                       </div>
                     </div>
@@ -524,7 +522,7 @@ export function MilitaryIdCardSheet({
                     <div className="text-[8px] text-slate-500">
                       {t(lang, 'የስራ መደብ / Position', 'Assignment / Position')}
                     </div>
-                    <div className="text-[9.5px] font-medium text-slate-800 truncate">
+                    <div className="text-[9.5px] font-medium text-slate-800 leading-tight break-words">
                       {lang === 'am' ? card.positionAm : card.positionEn}
                     </div>
                   </div>
@@ -535,22 +533,24 @@ export function MilitaryIdCardSheet({
                     <div className="text-[7.5px] text-slate-500">
                       {t(lang, 'የተሰጠበት ቀን', 'Issued')}
                     </div>
-                    <div className="text-[8.5px] font-mono font-semibold text-slate-900 tabular-nums truncate">
-                      {formatDualDate(card.issueDate, lang)}
+                    <div className="text-[8.5px] font-mono font-semibold text-slate-900 tabular-nums leading-tight">
+                      <div>{formatEcShort(card.issueDate)}</div>
+                      <div className="text-[7.5px] text-slate-500">{formatGcShort(card.issueDate)}</div>
                     </div>
                   </div>
                   <div>
                     <div className="text-[7.5px] text-slate-500">
                       {t(lang, 'የሚያበቃበት ቀን', 'Expires')}
                     </div>
-                    <div className="text-[8.5px] font-mono font-semibold text-slate-900 tabular-nums truncate">
-                      {formatDualDate(card.expiryDate, lang)}
+                    <div className="text-[8.5px] font-mono font-semibold text-slate-900 tabular-nums leading-tight">
+                      <div>{formatEcShort(card.expiryDate)}</div>
+                      <div className="text-[7.5px] text-slate-500">{formatGcShort(card.expiryDate)}</div>
                     </div>
                   </div>
                   <div className="text-right">
                     <div className="text-[7.5px] text-slate-500">{t(lang, 'ሁኔታ', 'Status')}</div>
                     <div
-                      className={`text-[8.5px] font-semibold truncate ${
+                      className={`text-[8.5px] font-semibold leading-tight ${
                         card.status === 'Active'
                           ? 'text-emerald-700'
                           : card.status === 'Expiring Soon'
@@ -575,13 +575,13 @@ export function MilitaryIdCardSheet({
       )}
 
       {(side === 'back' || side === 'both') && (
-        <div data-pdf-block className="space-y-1.5">
+        <div data-pdf-block className="w-full max-w-[475px] grow basis-[440px] min-w-0 space-y-1.5">
           <div className="text-[11px] font-medium text-slate-500 flex items-center justify-between">
             <span>{t(lang, 'ጀርባ እና ባር ኮድ (Back Side & Barcode)', 'Back Side & Code 128 Barcode')}</span>
             <span className="font-mono tabular-nums text-slate-400">ISO/IEC 15417</span>
           </div>
 
-          <div className="relative w-full max-w-[460px] aspect-[1.586/1] bg-slate-50 border border-slate-300 shadow-sm overflow-hidden flex flex-col justify-between select-none">
+          <div className="relative w-full max-w-[475px] min-h-[298px] bg-slate-50 border border-slate-300 shadow-sm flex flex-col justify-between select-none">
             <div>
               <div className="h-5 bg-slate-900 flex items-center justify-between px-3.5 text-[8px] font-mono text-slate-300 tracking-wider">
                 <span>ENDF SOVEREIGN CREDENTIAL SYSTEM</span>
@@ -664,10 +664,10 @@ export function MilitaryDrivingLicenseSheet({
   const qrContent = `ENDF-DL|NO:${license.licenseNumber}|ID:${license.militaryId}|TIER:${tier.code}|GRADE:${gradeEn}|EXP:${license.expiryDate}|CODE:${license.barcodeValue}`;
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+    <div className="flex flex-wrap gap-5 items-start">
       {/* FRONT SIDE — DIRECTIVE 5.8.5 & 5.8.6 ANNEX-2 */}
       {(side === 'front' || side === 'both') && (
-        <div data-pdf-block className="space-y-1.5">
+        <div data-pdf-block className="w-full max-w-[480px] grow basis-[440px] min-w-0 space-y-1.5">
           <div className="text-[11px] font-medium text-slate-500 flex items-center justify-between">
             <span>
               {t(lang, 'ፊት ለፊት · አባሪ-2 ሞዴል', 'Front Side · Annex-2')} ({lang === 'am' ? tier.colorNameAm : tier.colorNameEn})
@@ -676,22 +676,22 @@ export function MilitaryDrivingLicenseSheet({
           </div>
 
           <div
-            className={`relative w-full max-w-[475px] aspect-[1.586/1] border border-slate-400 shadow-sm overflow-hidden flex flex-col justify-between select-none ${tier.textInkClass}`}
+            className={`relative w-full max-w-[480px] min-h-[304px] border border-slate-400 shadow-sm flex flex-col justify-between select-none ${tier.textInkClass}`}
             style={{ backgroundColor: tier.bgHex }}
           >
-            {/* Subtle Repeating Watermark Emblems (Annex-2 motif) */}
-            <img
-              src={ENDF_CREST_TRANSPARENT}
-              alt=""
-              aria-hidden="true"
-              className="pointer-events-none absolute -bottom-3 -left-3 h-20 w-20 object-contain opacity-15"
-            />
-            <img
-              src={ENDF_CREST_TRANSPARENT}
-              alt=""
-              aria-hidden="true"
-              className="pointer-events-none absolute top-14 right-3 h-16 w-16 object-contain opacity-15"
-            />
+            {/* Subtle Repeating Watermark Emblems (Clipped safely to card bounds) */}
+            <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+              <img
+                src={ENDF_CREST_TRANSPARENT}
+                alt=""
+                className="absolute -bottom-3 -left-3 h-20 w-20 object-contain opacity-15"
+              />
+              <img
+                src={ENDF_CREST_TRANSPARENT}
+                alt=""
+                className="absolute top-14 right-3 h-16 w-16 object-contain opacity-15"
+              />
+            </div>
 
             {/* Left FDRE Emblem · Centered Navy Banner · Right ENDF Emblem (transparent background) */}
             <div className="relative z-10 px-3 pt-2 flex items-center justify-between gap-2">
@@ -699,14 +699,14 @@ export function MilitaryDrivingLicenseSheet({
                 <FdreEmblemSvg className="h-10 w-10 drop-shadow-xs" />
               </div>
 
-              <div className="flex-1 bg-[#0B2852] border border-white/60 text-white px-2.5 py-1 text-center shadow-xs min-w-0">
-                <div className="text-[8.5px] font-semibold tracking-tight leading-tight text-slate-100 truncate">
+              <div className="flex-1 bg-[#0B2852] border border-white/60 text-white px-2 py-1 text-center shadow-xs min-w-0">
+                <div className="text-[8.5px] font-semibold tracking-tight leading-tight text-slate-100">
                   የኢፌዴሪ መከላከያ ሚኒስቴር · የኢትዮጵያ መከላከያ ሠራዊት
                 </div>
-                <div className="text-[10px] font-bold tracking-tight leading-tight text-[#FDE047] truncate">
+                <div className="text-[10px] font-bold tracking-tight leading-tight text-[#FDE047]">
                   የአሽከርካሪዎች ብቃት ማረጋገጫ ፈቃድ
                 </div>
-                <div className="text-[8px] font-mono font-semibold tracking-wider text-white/95 truncate">
+                <div className="text-[8px] font-mono font-semibold tracking-wider text-white/95">
                   ETHIOPIAN DEFENSE DRIVING LICENSE
                 </div>
               </div>
@@ -720,13 +720,13 @@ export function MilitaryDrivingLicenseSheet({
             </div>
 
             {/* Middle Body: Left Photo + Blood Type | Right Bilingual Fields */}
-            <div className="relative z-10 px-3.5 py-1 flex gap-3.5 items-start flex-1 min-h-0">
+            <div className="relative z-10 px-3.5 py-1.5 flex gap-3 items-start flex-1">
               {/* 5.8.5(ቀ & ሸ): Photo & Blood Group */}
-              <div className="w-[90px] shrink-0 flex flex-col items-center">
+              <div className="w-[84px] sm:w-[88px] shrink-0 flex flex-col items-center">
                 <CardPhoto
                   src={license.photoUrl}
                   alt={license.fullNameEn}
-                  className="w-[88px] h-[106px]"
+                  className="w-[84px] sm:w-[88px] h-[104px]"
                 />
                 <div
                   className={`mt-1.5 text-center leading-tight px-1.5 py-0.5 w-full ${
@@ -743,8 +743,8 @@ export function MilitaryDrivingLicenseSheet({
               </div>
 
               {/* 5.8.5(ሐ, መ, ሠ, ረ, ሰ, ተ, ቸ): Bilingual Driver Record */}
-              <div className="flex-1 min-w-0 text-[10px] leading-[1.32] space-y-0.5">
-                <div className="flex items-baseline gap-1.5">
+              <div className="flex-1 min-w-0 text-[9.5px] leading-[1.35] space-y-0.5">
+                <div className="flex flex-wrap items-baseline gap-x-1.5">
                   <span className={`font-semibold shrink-0 ${tier.subInkClass}`}>
                     የአ/ብ/ማ/ፈ/ቁጥር / LICENSE NO:
                   </span>
@@ -753,12 +753,12 @@ export function MilitaryDrivingLicenseSheet({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-12 gap-1">
-                  <div className="col-span-5 truncate">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                  <div>
                     <span className={tier.subInkClass}>ማዕረግ: </span>
                     <span className={`font-bold border-b ${tier.lineClass}`}>{license.rankAm}</span>
                   </div>
-                  <div className="col-span-7 truncate">
+                  <div>
                     <span className={tier.subInkClass}>RANK: </span>
                     <span className={`font-mono font-bold border-b ${tier.lineClass}`}>
                       {license.rankEn}
@@ -766,49 +766,49 @@ export function MilitaryDrivingLicenseSheet({
                   </div>
                 </div>
 
-                <div className="truncate">
+                <div className="break-words">
                   <span className={tier.subInkClass}>ሙሉ ስም: </span>
                   <span className={`font-bold border-b ${tier.lineClass}`}>{license.fullNameAm}</span>
                 </div>
-                <div className="truncate">
+                <div className="break-words">
                   <span className={tier.subInkClass}>FULL NAME: </span>
                   <span className="font-mono font-bold tracking-tight uppercase">
                     {license.fullNameEn}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-12 gap-1">
-                  <div className="col-span-6 truncate">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                  <div>
                     <span className={tier.subInkClass}>የልደት ቀን: </span>
                     <span className={`font-mono font-semibold tabular-nums border-b ${tier.lineClass}`}>
                       {ecDob}
                     </span>
                   </div>
-                  <div className="col-span-6 truncate">
+                  <div>
                     <span className={tier.subInkClass}>DOB: </span>
                     <span className="font-mono font-semibold tabular-nums">{gcDob}</span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-12 gap-1">
-                  <div className="col-span-5 truncate">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                  <div>
                     <span className={tier.subInkClass}>ጾታ: </span>
                     <span className={`font-bold border-b ${tier.lineClass}`}>{sexAm}</span>
                   </div>
-                  <div className="col-span-7 truncate">
+                  <div>
                     <span className={tier.subInkClass}>SEX: </span>
                     <span className={`font-mono font-bold border-b ${tier.lineClass}`}>{sexEn}</span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-12 gap-1">
-                  <div className="col-span-6 truncate">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                  <div>
                     <span className={tier.subInkClass}>የተሰጠበት ቀን: </span>
                     <span className={`font-mono font-semibold tabular-nums border-b ${tier.lineClass}`}>
                       {ecIssue}
                     </span>
                   </div>
-                  <div className="col-span-6 truncate">
+                  <div>
                     <span className={tier.subInkClass}>ISSUE: </span>
                     <span className={`font-mono font-semibold tabular-nums border-b ${tier.lineClass}`}>
                       {gcIssue}
@@ -816,14 +816,14 @@ export function MilitaryDrivingLicenseSheet({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-12 gap-1">
-                  <div className="col-span-6 truncate">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                  <div>
                     <span className={tier.subInkClass}>የሚያበቃበት ቀን: </span>
                     <span className={`font-mono font-semibold tabular-nums border-b ${tier.lineClass}`}>
                       {ecExp}
                     </span>
                   </div>
-                  <div className="col-span-6 truncate">
+                  <div>
                     <span className={tier.subInkClass}>EXPIRY: </span>
                     <span className={`font-mono font-semibold tabular-nums border-b ${tier.lineClass}`}>
                       {gcExp}
@@ -841,7 +841,7 @@ export function MilitaryDrivingLicenseSheet({
                   : 'border-white/25 bg-black/20'
               }`}
             >
-              <div className="text-[11.5px] font-bold tracking-wide truncate">
+              <div className="text-[11px] font-bold tracking-wide leading-tight break-words">
                 ደረጃ :- {gradeAm}{' '}
                 <span className={`font-mono text-[10px] font-semibold ${tier.subInkClass}`}>
                   ({gradeEn})
@@ -860,7 +860,7 @@ export function MilitaryDrivingLicenseSheet({
 
       {/* BACK SIDE — DIRECTIVE 5.8.5(ነ, ኘ, አ, ከ) & ANNEX-2 */}
       {(side === 'back' || side === 'both') && (
-        <div data-pdf-block className="space-y-1.5">
+        <div data-pdf-block className="w-full max-w-[480px] grow basis-[440px] min-w-0 space-y-1.5">
           <div className="text-[11px] font-medium text-slate-500 flex items-center justify-between">
             <span>
               {t(lang, 'ጀርባ · የአደጋ ጊዜ ተጠሪ፣ ፊርማ እና ባር ኮድ', 'Back Side · Emergency, Authority & Barcodes')}
@@ -869,33 +869,33 @@ export function MilitaryDrivingLicenseSheet({
           </div>
 
           <div
-            className={`relative w-full max-w-[475px] aspect-[1.586/1] border border-slate-400 shadow-sm overflow-hidden flex flex-col justify-between p-3.5 select-none ${tier.textInkClass}`}
+            className={`relative w-full max-w-[480px] min-h-[304px] border border-slate-400 shadow-sm flex flex-col justify-between gap-2 p-3.5 select-none ${tier.textInkClass}`}
             style={{ backgroundColor: tier.bgHex }}
           >
-            {/* Faint Watermarks */}
-            <img
-              src={ENDF_CREST_TRANSPARENT}
-              alt=""
-              aria-hidden="true"
-              className="pointer-events-none absolute top-2 right-4 h-16 w-16 object-contain opacity-15"
-            />
-            <img
-              src={ENDF_CREST_TRANSPARENT}
-              alt=""
-              aria-hidden="true"
-              className="pointer-events-none absolute bottom-1 left-4 h-16 w-16 object-contain opacity-15"
-            />
+            {/* Faint Watermarks (Clipped safely to card bounds) */}
+            <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+              <img
+                src={ENDF_CREST_TRANSPARENT}
+                alt=""
+                className="absolute top-2 right-4 h-16 w-16 object-contain opacity-15"
+              />
+              <img
+                src={ENDF_CREST_TRANSPARENT}
+                alt=""
+                className="absolute bottom-1 left-4 h-16 w-16 object-contain opacity-15"
+              />
+            </div>
 
             {/* Top Split: Emergency Contact & Address (Left) + QR Barcode (Right) */}
             <div className="relative z-10 flex items-start justify-between gap-3">
               <div className="flex-1 min-w-0 text-[9.5px] leading-[1.35] space-y-0.5">
-                <div className="truncate">
+                <div className="break-words">
                   <span className="font-bold">የአደጋ ጊዜ ተጠሪ: ስም: </span>
                   <span className={`font-semibold border-b ${tier.lineClass}`}>
                     {license.emergencyContactName || '—'}
                   </span>
                 </div>
-                <div className="truncate">
+                <div className="break-words">
                   <span className={`text-[8.5px] ${tier.subInkClass}`}>EMERGENCY CONTACT NAME: </span>
                   <span className="font-mono font-semibold text-[9px]">
                     {license.emergencyContactName || '—'}
@@ -905,26 +905,26 @@ export function MilitaryDrivingLicenseSheet({
                 <div className="pt-0.5 font-bold text-[9.5px]">
                   አድራሻ / ADDRESS:
                 </div>
-                <div className="grid grid-cols-2 gap-x-2 text-[9px]">
-                  <div className="truncate">
+                <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[9px]">
+                  <div className="break-words">
                     <span className={tier.subInkClass}>ክልል / REGION: </span>
                     <span className={`font-semibold border-b ${tier.lineClass}`}>
                       {license.emergencyRegionAm || '—'}
                     </span>
                   </div>
-                  <div className="truncate">
+                  <div className="break-words">
                     <span className={tier.subInkClass}>ዞን / ZONE: </span>
                     <span className={`font-semibold border-b ${tier.lineClass}`}>
                       {license.emergencyZoneAm || '—'}
                     </span>
                   </div>
-                  <div className="truncate">
+                  <div className="break-words">
                     <span className={tier.subInkClass}>ወረዳ / WEREDA: </span>
                     <span className={`font-semibold border-b ${tier.lineClass}`}>
                       {license.emergencyWoredaAm || '—'}
                     </span>
                   </div>
-                  <div className="truncate">
+                  <div className="break-words">
                     <span className={tier.subInkClass}>ቀበሌ / KEBELE: </span>
                     <span className={`font-semibold border-b ${tier.lineClass}`}>
                       {license.emergencyKebeleAm || '—'}
@@ -960,7 +960,7 @@ export function MilitaryDrivingLicenseSheet({
             <div className="relative z-10 grid grid-cols-12 gap-2.5 items-center py-1">
               <div className="col-span-5 text-center">
                 <div className="text-[8.5px] font-bold">የባለስልጣኑ ፊርማ / SIGNATURE</div>
-                <div className={`mt-1.5 border-b ${tier.lineClass} text-[8.5px] italic font-serif truncate`}>
+                <div className={`mt-1 border-b ${tier.lineClass} text-[8.5px] italic font-serif leading-tight break-words pb-0.5`}>
                   {lang === 'am'
                     ? license.authoritySignatoryAm || 'የትራንስፖርት መምሪያ ኃላፊ'
                     : license.authoritySignatoryEn || 'Transport Directorate Signatory'}

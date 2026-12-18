@@ -1165,7 +1165,7 @@ export function CredentialsModule() {
                   {/* Card Display Stage */}
                   <div
                     ref={idCardPrintRef}
-                    className="bg-slate-100/80 border border-slate-200 p-4 sm:p-5"
+                    className="bg-slate-100/80 border border-slate-200 p-4 sm:p-5 overflow-x-auto"
                   >
                     <MilitaryIdCardSheet
                       card={selectedIdCard}
@@ -1901,7 +1901,7 @@ export function CredentialsModule() {
                     {/* License Card Stage */}
                     <div
                       ref={dlCardPrintRef}
-                      className="bg-slate-100/80 border border-slate-200 p-4 sm:p-5"
+                      className="bg-slate-100/80 border border-slate-200 p-4 sm:p-5 overflow-x-auto"
                     >
                       <MilitaryDrivingLicenseSheet
                         license={selectedDl}
