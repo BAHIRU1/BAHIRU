@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Award, HeartHandshake, Stethoscope, Plus, Pencil, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Award, HeartHandshake, Stethoscope, Plus, Pencil, Trash2, CheckCircle2, AlertTriangle, Calculator } from 'lucide-react';
 import { useERP } from '../context/ERPContext';
 import { t } from '../i18n/translations';
 import { formatDualDate, formatEthiopicShort } from '../utils/ethiopianCalendar';
@@ -8,7 +8,12 @@ import {
   calculateMilitaryServicePayment,
   calculateSevenTenContractPay,
 } from '../utils/servicePayment';
-import { calculateStatutoryRetirement } from '../utils/retirementLaw';
+import {
+  RankSortDirection,
+  calculateStatutoryRetirement,
+  compareByRankOrder,
+} from '../utils/retirementLaw';
+import { computeMemberCumulativeEfficiency } from '../utils/efficiencyCalculator';
 import { ClearanceNotice, ModuleHeader, StatusText, formatETB } from '../components/UIPrimitives';
 import { EthiopianDateInput } from '../components/EthiopianDateInput';
 import { ReportExportToolbar } from '../components/ReportExportToolbar';
@@ -25,25 +30,272 @@ import {
   PayrollEntry,
 } from '../types/erp';
 
+interface YearDraftValue {
+  h1: string;
+  h2: string;
+}
+
 export function AppraisalModule() {
-  const { state, lang, createAppraisal, updateAppraisal, deleteAppraisal, resolveAppraisalAppeal, showToast } = useERP();
+  const {
+    state,
+    lang,
+    focusedAppraisalMemberId,
+    clearFocusedAppraisalMemberId,
+    createAppraisal,
+    updateAppraisal,
+    deleteAppraisal,
+    resolveAppraisalAppeal,
+    saveMemberEfficiencyBatch,
+    showToast,
+  } = useERP();
+
+  const [selectedMemberId, setSelectedMemberId] = useState<string>(state.personnel[0]?.id ?? '');
+  const [batchCommander, setBatchCommander] = useState('ሜ/ጄነራል ዳዊት ተስፋዬ');
+  const [yearDrafts, setYearDrafts] = useState<Record<number, YearDraftValue>>({});
+  const [rosterSearch, setRosterSearch] = useState('');
+  const [rosterCompletionFilter, setRosterCompletionFilter] = useState<'all' | 'filled' | 'unfilled'>('all');
+  const [rankSortDir, setRankSortDir] = useState<RankSortDirection>('desc');
+
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState<AppraisalRecord | null>(null);
   const [memberId, setMemberId] = useState(state.personnel[0]?.id ?? '');
-  const [period, setPeriod] = useState('2019 ዓ.ም 1ኛ መንፈቅ');
+  const [stayYearNum, setStayYearNum] = useState<number>(1);
+  const [evalCycle, setEvalCycle] = useState<'Annual' | 'H1' | 'H2'>('Annual');
+  const [period, setPeriod] = useState('2019 ዓ.ም · ዓመታዊ ኢፊሸንሲ');
   const [score, setScore] = useState(90);
   const [commander, setCommander] = useState('ሜ/ጄነራል ዳዊት ተስፋዬ');
+
+  useEffect(() => {
+    if (focusedAppraisalMemberId) {
+      setSelectedMemberId(focusedAppraisalMemberId);
+      setMemberId(focusedAppraisalMemberId);
+      clearFocusedAppraisalMemberId();
+    }
+  }, [focusedAppraisalMemberId, clearFocusedAppraisalMemberId]);
+
+  const selectedMember = useMemo(
+    () => state.personnel.find((p) => p.id === selectedMemberId) ?? state.personnel[0] ?? null,
+    [state.personnel, selectedMemberId]
+  );
+
+  const selectedSummary = useMemo(
+    () =>
+      selectedMember
+        ? computeMemberCumulativeEfficiency(selectedMember, state.appraisals)
+        : null,
+    [selectedMember, state.appraisals]
+  );
+
+  // Sync draft scores whenever selected member or saved appraisals change
+  useEffect(() => {
+    if (!selectedSummary) return;
+    const nextDrafts: Record<number, YearDraftValue> = {};
+    for (const row of selectedSummary.years) {
+      nextDrafts[row.yearIndex] = {
+        h1: row.h1Score !== null ? String(row.h1Score) : '',
+        h2: row.h2Score !== null ? String(row.h2Score) : '',
+      };
+    }
+    setYearDrafts(nextDrafts);
+  }, [selectedSummary]);
+
+  // Live preview calculation while user types in the multi-year matrix
+  const liveMatrixPreview = useMemo(() => {
+    if (!selectedSummary) return null;
+    const { requiredYears, isOfficer, yearWeightPercent, periodWeightPercent, totalRequiredPeriods } =
+      selectedSummary;
+
+    let completedPeriods = 0;
+    let completedYears = 0;
+    let cumulative = 0;
+    let rawSum = 0;
+
+    const rows = selectedSummary.years.map((slot) => {
+      const d = yearDrafts[slot.yearIndex] ?? { h1: '', h2: '' };
+      const parsedH1 = d.h1.trim() === '' ? null : Math.max(0, Math.min(100, Number(d.h1)));
+      const parsedH2 =
+        isOfficer || d.h2.trim() === '' ? null : Math.max(0, Math.min(100, Number(d.h2)));
+      const validH1 = parsedH1 !== null && Number.isFinite(parsedH1) ? parsedH1 : null;
+      const validH2 = parsedH2 !== null && Number.isFinite(parsedH2) ? parsedH2 : null;
+
+      let annualAvg: number | null = null;
+      let weightedPts = 0;
+      let complete = false;
+
+      if (isOfficer) {
+        if (validH1 !== null) {
+          completedPeriods += 1;
+          completedYears += 1;
+          rawSum += validH1;
+          annualAvg = Math.round(validH1 * 100) / 100;
+          weightedPts = Math.round(((validH1 / 100) * yearWeightPercent) * 100) / 100;
+          cumulative += (validH1 / 100) * yearWeightPercent;
+          complete = true;
+        }
+      } else {
+        if (validH1 !== null) {
+          completedPeriods += 1;
+          rawSum += validH1;
+        }
+        if (validH2 !== null) {
+          completedPeriods += 1;
+          rawSum += validH2;
+        }
+        if (validH1 !== null && validH2 !== null) {
+          completedYears += 1;
+          annualAvg = Math.round(((validH1 + validH2) / 2) * 100) / 100;
+          weightedPts = Math.round((((validH1 + validH2) / 200) * yearWeightPercent) * 100) / 100;
+          cumulative += ((validH1 + validH2) / 200) * yearWeightPercent;
+          complete = true;
+        } else if (validH1 !== null || validH2 !== null) {
+          const single = (validH1 ?? validH2) as number;
+          annualAvg = Math.round(single * 100) / 100;
+          weightedPts = Math.round(((single / 100) * periodWeightPercent) * 100) / 100;
+          cumulative += (single / 100) * periodWeightPercent;
+        }
+      }
+
+      return {
+        ...slot,
+        draftH1: d.h1,
+        draftH2: d.h2,
+        liveAnnualAvg: annualAvg,
+        liveWeightedPoints: weightedPts,
+        liveComplete: complete,
+      };
+    });
+
+    const cumulativeScore = Math.round(cumulative * 100) / 100;
+    const allYearsComplete = completedPeriods === totalRequiredPeriods;
+    return {
+      rows,
+      completedPeriods,
+      completedYears,
+      totalRequiredPeriods,
+      requiredYears,
+      cumulativeScore,
+      allYearsComplete,
+      averageOnCompleted: completedPeriods > 0 ? Math.round((rawSum / completedPeriods) * 100) / 100 : 0,
+      meetsThreshold: allYearsComplete && cumulativeScore >= 85,
+    };
+  }, [selectedSummary, yearDrafts]);
+
+  const handleSaveBatch = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedMember || !selectedSummary || !liveMatrixPreview) return;
+
+    const entries: Array<Omit<AppraisalRecord, 'id'>> = [];
+    for (const row of liveMatrixPreview.rows) {
+      const parsedH1 = row.draftH1.trim() === '' ? null : Number(row.draftH1);
+      if (parsedH1 !== null && Number.isFinite(parsedH1)) {
+        const clamped = Math.max(0, Math.min(100, Math.round(parsedH1 * 100) / 100));
+        entries.push({
+          personnelId: selectedMember.id,
+          memberNameAm: selectedMember.fullNameAm,
+          memberNameEn: selectedMember.fullNameEn,
+          periodLabel: selectedSummary.isOfficer
+            ? `${row.ethiopianYear} ዓ.ም · ዓመታዊ ኢፊሸንሲ (ዓመት ${row.yearIndex}/${selectedSummary.requiredYears} · ${row.weightPercent}%)`
+            : `${row.ethiopianYear} ዓ.ም · 1ኛ መንፈቅ (ባማ · ዓመት ${row.yearIndex}/${selectedSummary.requiredYears})`,
+          score: clamped,
+          rankCodeAtEval: selectedSummary.rankRule.code,
+          stayYearNumber: row.yearIndex,
+          evalCycle: selectedSummary.isOfficer ? 'Annual' : 'H1',
+          ethiopianYear: row.ethiopianYear,
+          directCommanderAm: batchCommander.trim() || 'የቅርብ አዛዥ',
+          directCommanderEn: batchCommander.trim() || 'Direct Commander',
+          seniorCommanderSigned: true,
+          appealStatus: 'None',
+        });
+      }
+
+      if (!selectedSummary.isOfficer) {
+        const parsedH2 = row.draftH2.trim() === '' ? null : Number(row.draftH2);
+        if (parsedH2 !== null && Number.isFinite(parsedH2)) {
+          const clamped = Math.max(0, Math.min(100, Math.round(parsedH2 * 100) / 100));
+          entries.push({
+            personnelId: selectedMember.id,
+            memberNameAm: selectedMember.fullNameAm,
+            memberNameEn: selectedMember.fullNameEn,
+            periodLabel: `${row.ethiopianYear} ዓ.ም · 2ኛ መንፈቅ (ባማ · ዓመት ${row.yearIndex}/${selectedSummary.requiredYears})`,
+            score: clamped,
+            rankCodeAtEval: selectedSummary.rankRule.code,
+            stayYearNumber: row.yearIndex,
+            evalCycle: 'H2',
+            ethiopianYear: row.ethiopianYear,
+            directCommanderAm: batchCommander.trim() || 'የቅርብ አዛዥ',
+            directCommanderEn: batchCommander.trim() || 'Direct Commander',
+            seniorCommanderSigned: true,
+            appealStatus: 'None',
+          });
+        }
+      }
+    }
+
+    saveMemberEfficiencyBatch(selectedMember.id, entries);
+  };
+
+  const rankedPersonnelEfficiencies = useMemo(() => {
+    const q = rosterSearch.trim().toLowerCase();
+    return [...state.personnel]
+      .sort((a, b) =>
+        compareByRankOrder(
+          { rankAm: a.rankAm, rankEn: a.rankEn, rankCode: a.rankCode, tieBreaker: a.militaryId },
+          { rankAm: b.rankAm, rankEn: b.rankEn, rankCode: b.rankCode, tieBreaker: b.militaryId },
+          rankSortDir
+        )
+      )
+      .map((member) => ({
+        member,
+        summary: computeMemberCumulativeEfficiency(member, state.appraisals),
+      }))
+      .filter(({ member }) => {
+        if (!q) return true;
+        return (
+          member.militaryId.toLowerCase().includes(q) ||
+          member.fullNameAm.toLowerCase().includes(q) ||
+          member.fullNameEn.toLowerCase().includes(q) ||
+          member.rankAm.toLowerCase().includes(q) ||
+          member.unitNameAm.toLowerCase().includes(q) ||
+          member.commandAm.toLowerCase().includes(q) ||
+          member.positionAm.toLowerCase().includes(q)
+        );
+      });
+  }, [state.personnel, state.appraisals, rosterSearch, rankSortDir]);
+
+  const filledEfficiencyCount = useMemo(
+    () => rankedPersonnelEfficiencies.filter(({ summary }) => summary.allYearsComplete).length,
+    [rankedPersonnelEfficiencies]
+  );
+
+  const unfilledEfficiencyCount = useMemo(
+    () => rankedPersonnelEfficiencies.filter(({ summary }) => !summary.allYearsComplete).length,
+    [rankedPersonnelEfficiencies]
+  );
+
+  const allPersonnelEfficiencies = useMemo(() => {
+    if (rosterCompletionFilter === 'filled') {
+      return rankedPersonnelEfficiencies.filter(({ summary }) => summary.allYearsComplete);
+    }
+    if (rosterCompletionFilter === 'unfilled') {
+      return rankedPersonnelEfficiencies.filter(({ summary }) => !summary.allYearsComplete);
+    }
+    return rankedPersonnelEfficiencies;
+  }, [rankedPersonnelEfficiencies, rosterCompletionFilter]);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     const p = state.personnel.find((m) => m.id === memberId);
     if (!p) return;
+    const summary = computeMemberCumulativeEfficiency(p, state.appraisals);
     createAppraisal({
       personnelId: p.id,
       memberNameAm: p.fullNameAm,
       memberNameEn: p.fullNameEn,
       periodLabel: period,
-      score: Number(score),
+      score: Math.max(0, Math.min(100, Number(score))),
+      rankCodeAtEval: summary.rankRule.code,
+      stayYearNumber: Math.max(1, Math.min(summary.requiredYears, Number(stayYearNum) || 1)),
+      evalCycle: summary.isOfficer ? 'Annual' : evalCycle === 'Annual' ? 'H1' : evalCycle,
       directCommanderAm: commander,
       directCommanderEn: commander,
       seniorCommanderSigned: true,
@@ -52,51 +304,547 @@ export function AppraisalModule() {
     setShowAdd(false);
   };
 
+  const rankSortNoteAm =
+    rankSortDir === 'desc'
+      ? 'በማዕረግ ቅደም ተከተል (ከትልቁ ማዕረግ ወደ ታች)'
+      : 'በማዕረግ ቅደም ተከተል (ከትንሹ ማዕረግ ወደ ላይ)';
+  const rankSortNoteEn =
+    rankSortDir === 'desc'
+      ? 'Sorted by Rank Order (Highest to Lowest)'
+      : 'Sorted by Rank Order (Lowest to Highest)';
+
   const report = {
-    filePrefix: 'ENDF-Appraisals',
-    titleAm: 'የሥራ አፈጻጸም ግምገማ ሪፖርት',
-    titleEn: 'Performance Appraisal Report',
-    headers: ['Member', 'Period', 'Commander', 'Score', 'Appeal'],
-    rows: state.appraisals.map((a) => [
-      lang === 'am' ? a.memberNameAm : a.memberNameEn,
-      a.periodLabel,
-      lang === 'am' ? a.directCommanderAm : a.directCommanderEn,
-      a.score,
-      a.appealStatus,
-    ]),
+    filePrefix: `ENDF-Cumulative-Efficiency-${rosterCompletionFilter}`,
+    titleAm:
+      rosterCompletionFilter === 'filled'
+        ? 'የማዕረግ ኢፊሸንሲ የተሞላላቸው አባላት ሪፖርት (ከስራ ክፍል ጋር)'
+        : rosterCompletionFilter === 'unfilled'
+        ? 'የማዕረግ ኢፊሸንሲ ያልተሞላላቸው አባላት ሪፖርት (ከስራ ክፍል ጋር)'
+        : 'የማዕረግ መቆያ ጊዜ ኢፊሸንሲ የተሞላለት እና ያልተሞላለት ሪፖርት',
+    titleEn:
+      rosterCompletionFilter === 'filled'
+        ? 'Rank Efficiency Completed Personnel Report (With Work Unit)'
+        : rosterCompletionFilter === 'unfilled'
+        ? 'Rank Efficiency Incomplete Personnel Report (With Work Unit)'
+        : 'Rank-Tenure Cumulative Efficiency Report (Filled & Incomplete)',
+    subtitleAm: rankSortNoteAm,
+    subtitleEn: rankSortNoteEn,
+    headers: [
+      t(lang, 'ወታደራዊ መለያ', 'Mil. ID'),
+      t(lang, 'ሙሉ ስም', 'Member'),
+      t(lang, 'ማዕረግ', 'Rank'),
+      t(lang, 'የስራ ክፍል (ዕዝ / ክፍል)', 'Work Unit / Command'),
+      t(lang, 'የስራ መደብ', 'Position / Role'),
+      t(lang, 'ምድብ / ድግግሞሽ', 'Group / Cadence'),
+      t(lang, 'የመቆያ ዓመት', 'Stay Yrs'),
+      t(lang, 'የተሟላ ዙር', 'Filled'),
+      t(lang, 'ኮሚሌቲቭ ውጤት (/100%)', 'Cumulative Score (/100%)'),
+      t(lang, 'የተሞላለት / ያልተሞላለት', 'Efficiency Status'),
+    ],
+    rows: allPersonnelEfficiencies.map(({ member, summary }) => {
+      const unitLabel =
+        lang === 'am'
+          ? member.commandAm && member.commandAm !== member.unitNameAm
+            ? `${member.unitNameAm} (${member.commandAm})`
+            : member.unitNameAm
+          : member.commandEn && member.commandEn !== member.unitNameEn
+          ? `${member.unitNameEn} (${member.commandEn})`
+          : member.unitNameEn;
+      return [
+        member.militaryId,
+        lang === 'am' ? member.fullNameAm : member.fullNameEn,
+        lang === 'am' ? member.rankAm : member.rankEn,
+        unitLabel || '—',
+        (lang === 'am' ? member.positionAm : member.positionEn) || '—',
+        lang === 'am' ? summary.cadenceLabelAm : summary.cadenceLabelEn,
+        `${summary.requiredYears} (${summary.yearWeightPercent}%/yr)`,
+        `${summary.completedPeriods}/${summary.totalRequiredPeriods}`,
+        `${summary.cumulativeScore.toFixed(2)}%`,
+        summary.meetsPromotionThreshold
+          ? t(lang, 'የተሞላለት · ብቁ (≥85%)', 'Filled · Qualified (≥85%)')
+          : summary.allYearsComplete
+          ? t(lang, 'የተሞላለት (ከ85% በታች)', 'Filled (Below 85%)')
+          : t(
+              lang,
+              `ያልተሞላለት (${summary.completedPeriods}/${summary.totalRequiredPeriods})`,
+              `Incomplete (${summary.completedPeriods}/${summary.totalRequiredPeriods})`
+            ),
+      ];
+    }),
   };
 
   return (
     <div className="space-y-6">
       <ModuleHeader
         moduleNum="07"
-        titleAm="የሥራ አፈጻጸም ግምገማ"
-        titleEn="Performance Appraisal"
-        subtitleAm="ሙሉ CRUD የግምገማ ቅጽ፣ ባለብዙ ደረጃ አዛዥ ማረጋገጫ፣ የይግባኝ ሂደት እና PDF/Word ሪፖርት።"
-        subtitleEn="Multi-tier commander appraisals CRUD, appeal resolution, and PDF/Word/Excel export."
+        titleAm="የሥራ አፈጻጸም ግምገማ እና የማዕረግ መቆያ ኢፊሸንሲ"
+        titleEn="Performance Appraisal & Cumulative Efficiency"
+        subtitleAm="ከማዕረግ እድገት በፊት የሁሉም የመቆያ ዓመታት ኢፊሸንሲ (ለኦፊሰር በዓመት 1 ግዜ፣ ለባማ በዓመት 2 ግዜ) ወደ 100% ኮሚሌቲቭ መቀየሪያ እና ሙሉ CRUD።"
+        subtitleEn="Multi-year rank-tenure efficiency matrix (Officers 1x/year, BAMA 2x/year) weighted to 100% cumulative score prior to promotion."
         lang={lang}
         action={
           <div className="flex flex-wrap items-center gap-2">
             <ReportExportToolbar report={report} lang={lang} onExported={showToast} />
             <button onClick={() => setShowAdd((v) => !v)} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium bg-[#1B4332] text-white">
               <Plus className="h-3.5 w-3.5" />
-              <span>{t(lang, 'አዲስ ግምገማ', 'Add Appraisal')}</span>
+              <span>{t(lang, 'ነጠላ ግምገማ ጨምር', 'Add Single Entry')}</span>
             </button>
           </div>
         }
       />
 
+      {/* Interactive Rank-Tenure Multi-Year Cumulative Efficiency Calculator */}
+      {selectedMember && selectedSummary && liveMatrixPreview && (
+        <form onSubmit={handleSaveBatch} className="border border-slate-300 bg-white p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+            <div className="flex items-center gap-2.5">
+              <Calculator className="h-4 w-4 text-[#1B4332] shrink-0" />
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  {t(
+                    lang,
+                    'የማዕረግ መቆያ ጊዜ ኢፊሸንሲ መሙያ እና ኮሚሌቲቭ ማስያ (ከ100%)',
+                    'Rank-Tenure Multi-Year Efficiency Entry & Cumulative Calculator (100%)'
+                  )}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {t(
+                    lang,
+                    'ለኦፊሰሮች በዓመት 1 ግዜ፣ ለባማ (ተራ ወታደር/በታች ሹም) በዓመት 2 ግዜ ተሞልቶ የሁሉም ዓመት ውጤት ወደ 100% ኮሚሌቲቭ ይቀየራል።',
+                    'Evaluated 1x/year for Officers and 2x/year for BAMA/NCO; each year is weighted equally (100% ÷ Stay Years).'
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <div className="border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono tabular-nums">
+                <span className="text-slate-500">{t(lang, 'ድግግሞሽ', 'Cycle')}: </span>
+                <span className="font-semibold text-slate-900">
+                  {lang === 'am' ? selectedSummary.cadenceLabelAm : selectedSummary.cadenceLabelEn}
+                </span>
+              </div>
+              <div className="border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono tabular-nums">
+                <span className="text-slate-500">{t(lang, 'የአመት ክብደት', 'Yr Weight')}: </span>
+                <span className="font-bold text-[#1B4332]">
+                  {selectedSummary.yearWeightPercent}% × {selectedSummary.requiredYears} {t(lang, 'ዓመት', 'yrs')} = 100%
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs items-end">
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">
+                {t(lang, 'አባል ይምረጡ (Select Personnel)', 'Select Service Member')}
+              </label>
+              <select
+                value={selectedMember.id}
+                onChange={(e) => setSelectedMemberId(e.target.value)}
+                className="w-full border border-slate-300 px-3 py-2 bg-white text-slate-900"
+              >
+                {state.personnel.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.militaryId} · {lang === 'am' ? p.fullNameAm : p.fullNameEn} ({lang === 'am' ? p.rankAm : p.rankEn})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">
+                {t(lang, 'አሁን ያለው ማዕረግ → ቀጣይ ማዕረግ', 'Current Rank → Next Rank')}
+              </label>
+              <div className="border border-slate-200 bg-slate-50 px-3 py-2 font-medium text-slate-900">
+                {lang === 'am' ? selectedSummary.rankRule.fullAm : selectedSummary.rankRule.rankEn}
+                {selectedSummary.tenureRule && (
+                  <span className="text-[#1B4332] font-semibold">
+                    {' → '}
+                    {lang === 'am'
+                      ? `${selectedSummary.tenureRule.toFullAm} (${selectedSummary.requiredYears} ዓመት መቆያ)`
+                      : `${selectedSummary.tenureRule.toEn} (${selectedSummary.requiredYears} yrs stay)`}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">
+                {t(lang, 'ገምጋሚ አዛዥ', 'Evaluating Commander')}
+              </label>
+              <input
+                value={batchCommander}
+                onChange={(e) => setBatchCommander(e.target.value)}
+                className="w-full border border-slate-300 px-3 py-2 text-slate-900"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto border border-slate-200">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 font-medium text-slate-600">
+                  <th className="py-2.5 px-3">{t(lang, 'የመቆያ ዓመት', 'Stay Year')}</th>
+                  {selectedSummary.isOfficer ? (
+                    <th className="py-2.5 px-3">
+                      {t(lang, 'ዓመታዊ ኢፊሸንሲ (1 ግዜ · ከ100)', 'Annual Efficiency Score (1x/yr · /100)')}
+                    </th>
+                  ) : (
+                    <>
+                      <th className="py-2.5 px-3">
+                        {t(lang, '1ኛ ዙር / 6 ወር (/100)', '1st Half-Year (H1 · /100)')}
+                      </th>
+                      <th className="py-2.5 px-3">
+                        {t(lang, '2ኛ ዙር / 12 ወር (/100)', '2nd Half-Year (H2 · /100)')}
+                      </th>
+                      <th className="py-2.5 px-3 text-right">
+                        {t(lang, 'የአመቱ አማካይ', 'Annual Avg')}
+                      </th>
+                    </>
+                  )}
+                  <th className="py-2.5 px-3 text-right">{t(lang, 'የአመት ክብደት (%)', 'Year Weight')}</th>
+                  <th className="py-2.5 px-3 text-right">
+                    {t(lang, 'ኮሚሌቲቭ ድርሻ (%)', 'Weighted Contribution')}
+                  </th>
+                  <th className="py-2.5 px-3 text-right">{t(lang, 'ሁኔታ', 'Status')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {liveMatrixPreview.rows.map((row) => (
+                  <tr key={row.yearIndex} className="hover:bg-slate-50/70">
+                    <td className="py-2.5 px-3 font-medium text-slate-900 whitespace-nowrap font-mono tabular-nums">
+                      {t(lang, `ዓመት ${row.yearIndex}`, `Year ${row.yearIndex}`)} ({row.ethiopianYear} ዓ.ም)
+                    </td>
+                    {selectedSummary.isOfficer ? (
+                      <td className="py-2 px-3">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.01"
+                          value={row.draftH1}
+                          placeholder="0 - 100"
+                          onChange={(e) =>
+                            setYearDrafts((prev) => ({
+                              ...prev,
+                              [row.yearIndex]: { h1: e.target.value, h2: '' },
+                            }))
+                          }
+                          className="w-36 border border-slate-300 px-2.5 py-1.5 font-mono tabular-nums text-slate-900"
+                        />
+                      </td>
+                    ) : (
+                      <>
+                        <td className="py-2 px-3">
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            step="0.01"
+                            value={row.draftH1}
+                            placeholder="H1 (0-100)"
+                            onChange={(e) =>
+                              setYearDrafts((prev) => ({
+                                ...prev,
+                                [row.yearIndex]: {
+                                  h1: e.target.value,
+                                  h2: prev[row.yearIndex]?.h2 ?? '',
+                                },
+                              }))
+                            }
+                            className="w-28 border border-slate-300 px-2.5 py-1.5 font-mono tabular-nums text-slate-900"
+                          />
+                        </td>
+                        <td className="py-2 px-3">
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            step="0.01"
+                            value={row.draftH2}
+                            placeholder="H2 (0-100)"
+                            onChange={(e) =>
+                              setYearDrafts((prev) => ({
+                                ...prev,
+                                [row.yearIndex]: {
+                                  h1: prev[row.yearIndex]?.h1 ?? '',
+                                  h2: e.target.value,
+                                },
+                              }))
+                            }
+                            className="w-28 border border-slate-300 px-2.5 py-1.5 font-mono tabular-nums text-slate-900"
+                          />
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-800">
+                          {row.liveAnnualAvg !== null ? `${row.liveAnnualAvg.toFixed(2)} / 100` : '—'}
+                        </td>
+                      </>
+                    )}
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600">
+                      {row.weightPercent}%
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-[#1B4332]">
+                      {row.liveWeightedPoints > 0 ? `${row.liveWeightedPoints.toFixed(2)}%` : '0.00%'}
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <StatusText
+                        tone={row.liveComplete ? 'success' : 'warning'}
+                        label={
+                          row.liveComplete
+                            ? t(lang, 'ተሞልቷል', 'Filled')
+                            : t(lang, 'አልተሟላም', 'Missing')
+                        }
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-slate-300 bg-slate-50 font-semibold">
+                  <td
+                    colSpan={selectedSummary.isOfficer ? 2 : 4}
+                    className="py-3 px-3 text-slate-900"
+                  >
+                    {t(
+                      lang,
+                      `ጠቅላላ ኮሚሌቲቭ ውጤት (${liveMatrixPreview.completedPeriods}/${liveMatrixPreview.totalRequiredPeriods} ዙር ተሞልቷል)`,
+                      `Cumulative Total (${liveMatrixPreview.completedPeriods}/${liveMatrixPreview.totalRequiredPeriods} evaluations filled)`
+                    )}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
+                    100%
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono tabular-nums text-base font-bold text-[#1B4332]">
+                    {liveMatrixPreview.cumulativeScore.toFixed(2)} / 100%
+                  </td>
+                  <td className="py-3 px-3 text-right">
+                    {liveMatrixPreview.meetsThreshold ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {t(lang, 'ለእድገት ብቁ', 'Promo Ready')}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-amber-700 font-semibold">
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        {!liveMatrixPreview.allYearsComplete
+                          ? t(lang, 'ሁሉም ዓመት አልተሞላም', 'Incomplete')
+                          : t(lang, 'ከ85% በታች', 'Below 85%')}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-slate-600">
+              {t(
+                lang,
+                `ቀመር፡ የእያንዳንዱ ዓመት ውጤት × ${selectedSummary.yearWeightPercent}% ተቀይሮ ተደምሮ ኮሚሌቲቭ ከ100% ይያዛል።`,
+                `Formula: Each year's score × ${selectedSummary.yearWeightPercent}% summed out of 100%.`
+              )}
+            </div>
+            <button
+              type="submit"
+              className="px-4 py-2 text-xs font-medium bg-[#1B4332] text-white hover:bg-[#143326]"
+            >
+              {t(
+                lang,
+                'ሁሉንም ዓመታዊ ኢፊሸንሲ እና ኮሚሌቲቭ (100%) አስቀምጥ',
+                'Save All Years & Update Cumulative Score'
+              )}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* All Personnel Cumulative Efficiency Readiness Table */}
+      <div className="border border-slate-200 bg-white p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h3 className="text-xs font-semibold text-slate-900">
+              {t(
+                lang,
+                'የሁሉም አባላት ኢፊሸንሲ (የተሞላለት እና ያልተሞላለት በማዕረግ ቅደም ተከተል)',
+                'Rank-Ordered Cumulative Efficiency Status (Filled vs Incomplete)'
+              )}
+            </h3>
+            <div className="inline-flex border border-slate-300 bg-white text-[11px]">
+              <button
+                type="button"
+                onClick={() => setRosterCompletionFilter('all')}
+                className={`px-2.5 py-1 font-medium ${
+                  rosterCompletionFilter === 'all' ? 'bg-[#1B4332] text-white' : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {t(lang, `ሁሉም (${rankedPersonnelEfficiencies.length})`, `All (${rankedPersonnelEfficiencies.length})`)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRosterCompletionFilter('filled')}
+                className={`px-2.5 py-1 font-medium border-l border-slate-200 ${
+                  rosterCompletionFilter === 'filled' ? 'bg-[#1B4332] text-white' : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {t(lang, `የተሞላለት (${filledEfficiencyCount})`, `Filled (${filledEfficiencyCount})`)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRosterCompletionFilter('unfilled')}
+                className={`px-2.5 py-1 font-medium border-l border-slate-200 ${
+                  rosterCompletionFilter === 'unfilled' ? 'bg-[#1B4332] text-white' : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {t(lang, `ያልተሞላለት (${unfilledEfficiencyCount})`, `Incomplete (${unfilledEfficiencyCount})`)}
+              </button>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label={t(lang, 'የማዕረግ ቅደም ተከተል', 'Rank Order')}
+              value={rankSortDir}
+              onChange={(e) => setRankSortDir(e.target.value as RankSortDirection)}
+              className="border border-slate-300 px-2.5 py-1.5 text-xs bg-white text-slate-700"
+            >
+              <option value="desc">{t(lang, 'በማዕረግ ቅደም ተከተል: ከትልቁ → ትንሹ', 'Rank Order: High → Low')}</option>
+              <option value="asc">{t(lang, 'በማዕረግ ቅደም ተከተል: ከትንሹ → ትልቁ', 'Rank Order: Low → High')}</option>
+            </select>
+            <input
+              value={rosterSearch}
+              onChange={(e) => setRosterSearch(e.target.value)}
+              placeholder={t(lang, 'በስም፣ ቁጥር ወይም ክፍል ፈልግ...', 'Search by ID, name, or unit...')}
+              className="border border-slate-300 px-3 py-1.5 text-xs w-60 bg-white"
+            />
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 font-medium">
+                <th className="py-2.5 px-3">{t(lang, 'መለያ', 'ID')}</th>
+                <th className="py-2.5 px-3">{t(lang, 'ሙሉ ስም እና ማዕረግ', 'Member & Rank')}</th>
+                <th className="py-2.5 px-3">{t(lang, 'የስራ ክፍል (ዕዝ / ክፍል)', 'Work Unit / Command')}</th>
+                <th className="py-2.5 px-3">{t(lang, 'ምድብ / ድግግሞሽ', 'Group / Cadence')}</th>
+                <th className="py-2.5 px-3">{t(lang, 'መቆያ (ዓመት)', 'Stay')}</th>
+                <th className="py-2.5 px-3">{t(lang, 'የተሞሉ ዙሮች', 'Filled')}</th>
+                <th className="py-2.5 px-3 text-right">{t(lang, 'ኮሚሌቲቭ (/100%)', 'Cumulative')}</th>
+                <th className="py-2.5 px-3">{t(lang, 'የተሞላለት / ያልተሞላለት', 'Status')}</th>
+                <th className="py-2.5 px-3 text-right">{t(lang, 'ተግባር', 'Action')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {allPersonnelEfficiencies.map(({ member, summary }) => (
+                <tr
+                  key={member.id}
+                  className={
+                    selectedMember?.id === member.id ? 'bg-emerald-950/[0.03]' : 'hover:bg-slate-50'
+                  }
+                >
+                  <td className="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">
+                    {member.militaryId}
+                  </td>
+                  <td className="py-2.5 px-3">
+                    <div className="font-medium text-slate-900">
+                      {lang === 'am' ? member.fullNameAm : member.fullNameEn}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {lang === 'am' ? member.rankAm : member.rankEn}
+                    </div>
+                  </td>
+                  <td className="py-2.5 px-3">
+                    <div className="font-medium text-slate-800">
+                      {lang === 'am' ? member.unitNameAm : member.unitNameEn}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {lang === 'am' ? member.positionAm : member.positionEn}
+                    </div>
+                  </td>
+                  <td className="py-2.5 px-3 whitespace-nowrap text-slate-700">
+                    {lang === 'am' ? summary.cadenceLabelAm : summary.cadenceLabelEn}
+                  </td>
+                  <td className="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">
+                    {summary.requiredYears} {t(lang, 'ዓመት', 'yrs')} ({summary.yearWeightPercent}%/yr)
+                  </td>
+                  <td className="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">
+                    {summary.completedPeriods} / {summary.totalRequiredPeriods}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-slate-900">
+                    {summary.cumulativeScore.toFixed(2)}%
+                  </td>
+                  <td className="py-2.5 px-3 whitespace-nowrap">
+                    <StatusText
+                      tone={
+                        summary.meetsPromotionThreshold
+                          ? 'success'
+                          : summary.allYearsComplete
+                          ? 'danger'
+                          : 'warning'
+                      }
+                      label={
+                        summary.meetsPromotionThreshold
+                          ? t(lang, 'የተሞላለት · ብቁ (≥85%)', 'Filled · Ready (≥85%)')
+                          : summary.allYearsComplete
+                          ? t(lang, 'የተሞላለት (ከ85% በታች)', 'Filled (Below 85%)')
+                          : t(
+                              lang,
+                              `ያልተሞላለት (${summary.completedPeriods}/${summary.totalRequiredPeriods})`,
+                              `Incomplete (${summary.completedPeriods}/${summary.totalRequiredPeriods})`
+                            )
+                      }
+                    />
+                  </td>
+                  <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMemberId(member.id)}
+                      className="px-2.5 py-1 text-[11px] font-medium border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                    >
+                      {t(lang, 'ሙላ / አስተካክል', 'Fill / Edit')}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       {showAdd && (
-        <form onSubmit={handleCreate} className="border border-slate-300 bg-white p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end text-xs">
-          <select value={memberId} onChange={(e) => setMemberId(e.target.value)} className="border border-slate-300 px-3 py-2 bg-white">
-            {state.personnel.map((p) => (
-              <option key={p.id} value={p.id}>{lang === 'am' ? p.fullNameAm : p.fullNameEn}</option>
-            ))}
-          </select>
-          <input value={period} onChange={(e) => setPeriod(e.target.value)} className="border border-slate-300 px-3 py-2" />
-          <input value={commander} onChange={(e) => setCommander(e.target.value)} className="border border-slate-300 px-3 py-2" />
-          <input type="number" min={0} max={100} value={score} onChange={(e) => setScore(Number(e.target.value))} className="border border-slate-300 px-3 py-2 font-mono" />
-          <button type="submit" className="px-4 py-2 bg-[#1B4332] text-white">{t(lang, 'መዝግብ', 'Save')}</button>
+        <form onSubmit={handleCreate} className="border border-slate-300 bg-white p-5 grid grid-cols-1 sm:grid-cols-6 gap-3 items-end text-xs">
+          <div className="sm:col-span-2">
+            <label className="block text-slate-600 mb-1">{t(lang, 'አባል', 'Member')}</label>
+            <select value={memberId} onChange={(e) => setMemberId(e.target.value)} className="w-full border border-slate-300 px-3 py-2 bg-white">
+              {state.personnel.map((p) => (
+                <option key={p.id} value={p.id}>{lang === 'am' ? p.fullNameAm : p.fullNameEn}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-slate-600 mb-1">{t(lang, 'የቆይታ ዓመት (1..N)', 'Stay Year #')}</label>
+            <input type="number" min={1} max={6} value={stayYearNum} onChange={(e) => setStayYearNum(Number(e.target.value))} className="w-full border border-slate-300 px-3 py-2 font-mono" />
+          </div>
+          <div>
+            <label className="block text-slate-600 mb-1">{t(lang, 'ዙር (ኦፊሰር/ባማ)', 'Eval Cycle')}</label>
+            <select value={evalCycle} onChange={(e) => setEvalCycle(e.target.value as 'Annual' | 'H1' | 'H2')} className="w-full border border-slate-300 px-3 py-2 bg-white">
+              <option value="Annual">{t(lang, 'ዓመታዊ (ኦፊሰር 1x)', 'Annual (Officer)')}</option>
+              <option value="H1">{t(lang, '1ኛ መንፈቅ (ባማ H1)', '1st Half (BAMA H1)')}</option>
+              <option value="H2">{t(lang, '2ኛ መንፈቅ (ባማ H2)', '2nd Half (BAMA H2)')}</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-slate-600 mb-1">{t(lang, 'መግለጫ', 'Period Label')}</label>
+            <input value={period} onChange={(e) => setPeriod(e.target.value)} className="w-full border border-slate-300 px-3 py-2" />
+          </div>
+          <div className="flex gap-2 items-end">
+            <div className="flex-1">
+              <label className="block text-slate-600 mb-1">{t(lang, 'ውጤት (/100)', 'Score')}</label>
+              <input type="number" min={0} max={100} value={score} onChange={(e) => setScore(Number(e.target.value))} className="w-full border border-slate-300 px-3 py-2 font-mono" />
+            </div>
+            <button type="submit" className="px-4 py-2 bg-[#1B4332] text-white">{t(lang, 'መዝግብ', 'Save')}</button>
+          </div>
+          <div className="sm:col-span-6">
+            <label className="block text-slate-600 mb-1">{t(lang, 'ገምጋሚ አዛዥ', 'Commander')}</label>
+            <input value={commander} onChange={(e) => setCommander(e.target.value)} className="w-full sm:w-80 border border-slate-300 px-3 py-2" />
+          </div>
         </form>
       )}
 
@@ -110,7 +858,7 @@ export function AppraisalModule() {
           className="border border-slate-300 bg-white p-5 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end text-xs"
         >
           <input value={editing.periodLabel} onChange={(e) => setEditing({ ...editing, periodLabel: e.target.value })} className="border border-slate-300 px-3 py-2" />
-          <input type="number" value={editing.score} onChange={(e) => setEditing({ ...editing, score: Number(e.target.value) })} className="border border-slate-300 px-3 py-2 font-mono" />
+          <input type="number" min={0} max={100} value={editing.score} onChange={(e) => setEditing({ ...editing, score: Number(e.target.value) })} className="border border-slate-300 px-3 py-2 font-mono" />
           <select value={editing.appealStatus} onChange={(e) => setEditing({ ...editing, appealStatus: e.target.value as AppraisalRecord['appealStatus'] })} className="border border-slate-300 px-3 py-2 bg-white">
             <option value="None">None</option>
             <option value="Appeal Filed">Appeal Filed</option>
@@ -128,7 +876,7 @@ export function AppraisalModule() {
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
               <th className="py-3 px-4">{t(lang, 'አባል', 'Member')}</th>
-              <th className="py-3 px-4">{t(lang, 'ወቅት', 'Period')}</th>
+              <th className="py-3 px-4">{t(lang, 'ወቅት / ዓመት', 'Period & Cycle')}</th>
               <th className="py-3 px-4">{t(lang, 'ገምጋሚ አዛዥ', 'Commander')}</th>
               <th className="py-3 px-4 text-right">{t(lang, 'ውጤት', 'Score')}</th>
               <th className="py-3 px-4">{t(lang, 'ይግባኝ', 'Appeal')}</th>
@@ -139,7 +887,14 @@ export function AppraisalModule() {
             {state.appraisals.map((a) => (
               <tr key={a.id}>
                 <td className="py-3.5 px-4 font-medium text-slate-900">{lang === 'am' ? a.memberNameAm : a.memberNameEn}</td>
-                <td className="py-3.5 px-4 text-xs text-slate-600">{a.periodLabel}</td>
+                <td className="py-3.5 px-4 text-xs text-slate-600">
+                  <div>{a.periodLabel}</div>
+                  {a.stayYearNumber && (
+                    <div className="text-[11px] font-mono text-slate-400">
+                      Year {a.stayYearNumber} · {a.evalCycle ?? 'Annual'}
+                    </div>
+                  )}
+                </td>
                 <td className="py-3.5 px-4 text-xs text-slate-600">{lang === 'am' ? a.directCommanderAm : a.directCommanderEn}</td>
                 <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold">{a.score}/100</td>
                 <td className="py-3.5 px-4 text-xs">

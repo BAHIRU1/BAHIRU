@@ -3,12 +3,18 @@ import { Award, ArrowRightLeft, GraduationCap, UserCheck, AlertTriangle, Plus, P
 import { collectUsedPersonIds, isPersonIdTaken, useERP } from '../context/ERPContext';
 import { t } from '../i18n/translations';
 import { formatDualDate, formatEthiopicShort, isoToEthiopic } from '../utils/ethiopianCalendar';
-import { ENDF_RANK_RETIREMENT_RULES, resolveRankRetirementRule } from '../utils/retirementLaw';
+import {
+  ENDF_RANK_RETIREMENT_RULES,
+  RankSortDirection,
+  compareByRankOrder,
+  resolveRankRetirementRule,
+} from '../utils/retirementLaw';
 import {
   ENDF_RANK_TENURE_RULES,
   calculateRankTenureEligibility,
   getNextRankRule,
 } from '../utils/rankTenureRules';
+import { computeMemberCumulativeEfficiency } from '../utils/efficiencyCalculator';
 import { ModuleHeader, StatusText, formatETB } from '../components/UIPrimitives';
 import { EthiopianDateInput } from '../components/EthiopianDateInput';
 import { ReportExportToolbar } from '../components/ReportExportToolbar';
@@ -725,6 +731,7 @@ export function PromotionsModule() {
     deletePromotion,
     advancePromotion,
     createDemotion,
+    openMemberAppraisal,
     showToast,
   } = useERP();
   const [showEligible, setShowEligible] = useState(true);
@@ -748,7 +755,8 @@ export function PromotionsModule() {
   );
   const [newRankDate, setNewRankDate] = useState(todayIso);
   const [noteAm, setNoteAm] = useState('');
-  const [tenureFilter, setTenureFilter] = useState<'eligible' | 'all'>('eligible');
+  const [tenureFilter, setTenureFilter] = useState<'all' | 'filled' | 'unfilled' | 'eligible'>('all');
+  const [rankSortDir, setRankSortDir] = useState<RankSortDirection>('desc');
 
   const [demoteMemberId, setDemoteMemberId] = useState(firstMember?.id ?? '');
   const [demoteRankCode, setDemoteRankCode] = useState('SGT');
@@ -760,31 +768,66 @@ export function PromotionsModule() {
   const [demoteEffectiveDate, setDemoteEffectiveDate] = useState(todayIso);
   const [demoteNote, setDemoteNote] = useState('');
 
-  const personnelTenureAssessments = state.personnel.map((p) => ({
-    member: p,
-    tenure: calculateRankTenureEligibility({
-      rankCode: p.rankCode,
-      rankAm: p.rankAm,
-      rankEn: p.rankEn,
-      rankStartDateIso: p.currentRankDate || p.serviceStartDate,
-      asOfDateIso: todayIso,
-      appraisalScore: p.latestAppraisalScore,
-      status: p.status,
-    }),
-  }));
+  const personnelTenureAssessments = [...state.personnel]
+    .sort((a, b) =>
+      compareByRankOrder(
+        { rankAm: a.rankAm, rankEn: a.rankEn, rankCode: a.rankCode, tieBreaker: a.militaryId },
+        { rankAm: b.rankAm, rankEn: b.rankEn, rankCode: b.rankCode, tieBreaker: b.militaryId },
+        rankSortDir
+      )
+    )
+    .map((p) => {
+      const efficiency = computeMemberCumulativeEfficiency(p, state.appraisals);
+      return {
+        member: p,
+        efficiency,
+        tenure: calculateRankTenureEligibility({
+          rankCode: p.rankCode,
+          rankAm: p.rankAm,
+          rankEn: p.rankEn,
+          rankStartDateIso: p.currentRankDate || p.serviceStartDate,
+          asOfDateIso: todayIso,
+          appraisalScore: efficiency.allYearsComplete ? efficiency.cumulativeScore : p.latestAppraisalScore,
+          status: p.status,
+        }),
+      };
+    });
 
   const eligibleMembers = personnelTenureAssessments.filter(
-    ({ member, tenure }) =>
+    ({ member, tenure, efficiency }) =>
       (member.status === 'Active' || member.status === 'Deployed') &&
-      member.latestAppraisalScore >= 85 &&
+      efficiency.meetsPromotionThreshold &&
       (tenure.tenureRule ? tenure.isTenureMet : tenure.elapsed.years >= 3)
   );
 
-  const trackedScheduleRows = personnelTenureAssessments.filter(
-    ({ tenure }) => tenure.tenureRule !== null
+  const filledMembers = personnelTenureAssessments.filter(
+    ({ efficiency }) => efficiency.allYearsComplete
   );
 
+  const unfilledMembers = personnelTenureAssessments.filter(
+    ({ efficiency }) => !efficiency.allYearsComplete
+  );
+
+  const awaitingEfficiencyCount = personnelTenureAssessments.filter(
+    ({ member, tenure, efficiency }) =>
+      (member.status === 'Active' || member.status === 'Deployed') &&
+      (tenure.tenureRule ? tenure.isTenureMet : tenure.elapsed.years >= 3) &&
+      !efficiency.allYearsComplete
+  ).length;
+
+  const displayedRosterRows =
+    tenureFilter === 'filled'
+      ? filledMembers
+      : tenureFilter === 'unfilled'
+      ? unfilledMembers
+      : tenureFilter === 'eligible'
+      ? eligibleMembers
+      : personnelTenureAssessments;
+
   const selectedCreateMember = state.personnel.find((m) => m.id === memberId);
+  const createEfficiencyCheck = selectedCreateMember
+    ? computeMemberCumulativeEfficiency(selectedCreateMember, state.appraisals)
+    : null;
   const createTenureCheck = selectedCreateMember
     ? calculateRankTenureEligibility({
         rankCode: selectedCreateMember.rankCode,
@@ -793,7 +836,7 @@ export function PromotionsModule() {
         rankStartDateIso:
           prevRankDate || selectedCreateMember.currentRankDate || selectedCreateMember.serviceStartDate,
         asOfDateIso: newRankDate || todayIso,
-        appraisalScore: selectedCreateMember.latestAppraisalScore,
+        appraisalScore: createEfficiencyCheck?.cumulativeScore ?? selectedCreateMember.latestAppraisalScore,
         status: selectedCreateMember.status,
       })
     : null;
@@ -802,6 +845,14 @@ export function PromotionsModule() {
     if (pr.previousRankDate) return pr.previousRankDate;
     const owner = state.personnel.find((p) => p.id === pr.personnelId);
     return owner?.currentRankDate || owner?.serviceStartDate || pr.effectiveDate;
+  };
+
+  const resolvePromoEfficiency = (pr: PromotionCase) => {
+    const owner = state.personnel.find((p) => p.id === pr.personnelId);
+    if (owner && owner.rankAm === pr.currentRankAm) {
+      return computeMemberCumulativeEfficiency(owner, state.appraisals);
+    }
+    return null;
   };
 
   const applyMemberSelection = (id: string) => {
@@ -823,6 +874,27 @@ export function PromotionsModule() {
     e.preventDefault();
     const p = state.personnel.find((m) => m.id === memberId);
     if (!p || !proposedRankAm.trim()) return;
+    const eff = computeMemberCumulativeEfficiency(p, state.appraisals);
+    if (!eff.allYearsComplete) {
+      showToast(
+        t(
+          lang,
+          `የማዕረግ እድገት ከመሰራቱ በፊት የ${eff.requiredYears} ዓመት መቆያ ጊዜ ኢፊሸንሲ (${eff.completedPeriods}/${eff.totalRequiredPeriods}) ሙሉ መሆን አለበት`,
+          `Complete all ${eff.requiredYears}-year efficiency evaluations (${eff.completedPeriods}/${eff.totalRequiredPeriods}) before proposing promotion`
+        )
+      );
+      return;
+    }
+    if (eff.cumulativeScore < 85) {
+      showToast(
+        t(
+          lang,
+          `የ${eff.requiredYears} ዓመት ኮሚሌቲቭ ኢፊሸንሲ ውጤት (${eff.cumulativeScore.toFixed(1)}%) ከዝቅተኛው 85% በታች ነው`,
+          `Cumulative ${eff.requiredYears}-year efficiency (${eff.cumulativeScore.toFixed(1)}%) is below the 85% minimum`
+        )
+      );
+      return;
+    }
     const startIso = prevRankDate || p.currentRankDate || p.serviceStartDate;
     const tenureSnap = calculateRankTenureEligibility({
       rankCode: p.rankCode,
@@ -842,7 +914,10 @@ export function PromotionsModule() {
       proposedRankAm: proposedRankAm.trim(),
       proposedRankEn: proposedRankEn.trim() || proposedRankAm.trim(),
       yearsInRank: Number(tenureSnap.elapsed.exactYears.toFixed(1)),
-      appraisalScore: p.latestAppraisalScore,
+      appraisalScore: Number(eff.cumulativeScore.toFixed(2)),
+      cumulativeEfficiencyScore: Number(eff.cumulativeScore.toFixed(2)),
+      efficiencyCompletionRatio: `${eff.completedPeriods}/${eff.totalRequiredPeriods}`,
+      efficiencyAllYearsComplete: eff.allYearsComplete,
       actionType: 'Promotion',
       stage: 'Proposed',
       committeeNoteAm: noteAm.trim() || 'ለእድገት ኮሚቴ ቀርቧል',
@@ -853,23 +928,143 @@ export function PromotionsModule() {
     setShowCreate(false);
   };
 
+  const sortedPromotionCases = [...state.promotions].sort((a, b) => {
+    const ownerA = state.personnel.find((p) => p.id === a.personnelId);
+    const ownerB = state.personnel.find((p) => p.id === b.personnelId);
+    return compareByRankOrder(
+      {
+        rankAm: a.stage === 'Approved' ? a.proposedRankAm : ownerA?.rankAm ?? a.currentRankAm,
+        rankEn: a.stage === 'Approved' ? a.proposedRankEn : ownerA?.rankEn ?? a.currentRankEn,
+        rankCode: ownerA?.rankCode,
+        tieBreaker: a.militaryId,
+      },
+      {
+        rankAm: b.stage === 'Approved' ? b.proposedRankAm : ownerB?.rankAm ?? b.currentRankAm,
+        rankEn: b.stage === 'Approved' ? b.proposedRankEn : ownerB?.rankEn ?? b.currentRankEn,
+        rankCode: ownerB?.rankCode,
+        tieBreaker: b.militaryId,
+      },
+      rankSortDir
+    );
+  });
+
+  const rankOrderSubtitleAm =
+    rankSortDir === 'desc'
+      ? 'በማዕረግ ቅደም ተከተል (ከትልቁ ማዕረግ ወደ ታች)'
+      : 'በማዕረግ ቅደም ተከተል (ከትንሹ ማዕረግ ወደ ላይ)';
+  const rankOrderSubtitleEn =
+    rankSortDir === 'desc'
+      ? 'Sorted by Rank Order (Highest to Lowest)'
+      : 'Sorted by Rank Order (Lowest to Highest)';
+
+  const rosterStatusTitleAm =
+    tenureFilter === 'filled'
+      ? 'የማዕረግ መቆያ ኢፊሸንሲ የተሞላላቸው አባላት ሪፖርት'
+      : tenureFilter === 'unfilled'
+      ? 'የማዕረግ መቆያ ኢፊሸንሲ ያልተሞላላቸው አባላት ሪፖርት'
+      : tenureFilter === 'eligible'
+      ? 'ለማዕረግ እድገት ሙሉ ብቁ የሆኑ አባላት ሪፖርት'
+      : 'የማዕረግ ኢፊሸንሲ የተሞላለት እና ያልተሞላለት አጠቃላይ ሪፖርት';
+  const rosterStatusTitleEn =
+    tenureFilter === 'filled'
+      ? 'Rank Efficiency Completed Personnel Report'
+      : tenureFilter === 'unfilled'
+      ? 'Rank Efficiency Incomplete Personnel Report'
+      : tenureFilter === 'eligible'
+      ? 'Promotion-Ready Qualified Personnel Report'
+      : 'Rank Efficiency Status Report (Completed & Incomplete)';
+
+  const rosterReport = {
+    filePrefix: `ENDF-Rank-Efficiency-${tenureFilter}`,
+    titleAm: rosterStatusTitleAm,
+    titleEn: rosterStatusTitleEn,
+    subtitleAm: `${rankOrderSubtitleAm} · ከስራ ክፍል (ዕዝ/ክፍል) ጋር`,
+    subtitleEn: `${rankOrderSubtitleEn} · Includes Work Unit / Department`,
+    headers: [
+      t(lang, 'ወታደራዊ መለያ', 'Mil. ID'),
+      t(lang, 'ሙሉ ስም', 'Full Name'),
+      t(lang, 'አሁን ያለው ማዕረግ', 'Current Rank'),
+      t(lang, 'የስራ ክፍል (ዕዝ / ክፍል)', 'Work Unit / Command'),
+      t(lang, 'የስራ መደብ', 'Position / Role'),
+      t(lang, 'የማዕረግ ቀን', 'Rank Date'),
+      t(lang, 'የቆየበት ጊዜ', 'Time-in-Grade'),
+      t(lang, 'የተሞሉ ዙሮች', 'Filled Cycles'),
+      t(lang, 'ኮሚሌቲቭ (/100%)', 'Cumulative (/100%)'),
+      t(lang, 'ሁኔታ (የተሞላለት/ያልተሞላለት)', 'Completion Status'),
+    ],
+    rows: displayedRosterRows.map(({ member: m, tenure, efficiency }) => {
+      const unitDisplay =
+        lang === 'am'
+          ? m.commandAm && m.commandAm !== m.unitNameAm
+            ? `${m.unitNameAm} (${m.commandAm})`
+            : m.unitNameAm
+          : m.commandEn && m.commandEn !== m.unitNameEn
+          ? `${m.unitNameEn} (${m.commandEn})`
+          : m.unitNameEn;
+      const tenureLabel = tenure.requiredYears
+        ? `${tenure.elapsed.years}${t(lang, 'ዓ', 'y')} ${tenure.elapsed.months}${t(lang, 'ወ', 'm')} / ${tenure.requiredYears} ${t(lang, 'ዓመት', 'yrs')}`
+        : `${tenure.elapsed.years}${t(lang, 'ዓ', 'y')} ${tenure.elapsed.months}${t(lang, 'ወ', 'm')}`;
+      const statusText = efficiency.allYearsComplete
+        ? tenure.isTenureMet
+          ? t(lang, 'የተሞላለት (ሙሉ ብቁ)', 'Filled (Tenure Met)')
+          : t(lang, 'የተሞላለት (መቆያ በሂደት)', 'Filled (Tenure Pending)')
+        : t(
+            lang,
+            `ያልተሞላለት (${efficiency.completedPeriods}/${efficiency.totalRequiredPeriods})`,
+            `Incomplete (${efficiency.completedPeriods}/${efficiency.totalRequiredPeriods})`
+          );
+      return [
+        m.militaryId,
+        lang === 'am' ? m.fullNameAm : m.fullNameEn,
+        lang === 'am' ? m.rankAm : m.rankEn,
+        unitDisplay || '—',
+        (lang === 'am' ? m.positionAm : m.positionEn) || '—',
+        formatDualDate(tenure.rankStartDateIso, lang),
+        tenureLabel,
+        `${efficiency.completedPeriods}/${efficiency.totalRequiredPeriods}`,
+        `${efficiency.cumulativeScore.toFixed(1)}%`,
+        statusText,
+      ];
+    }),
+  };
+
   const report = {
     filePrefix: 'ENDF-Promotions',
-    titleAm: 'የማዕረግ እድገት፣ መቆያ ጊዜ እና ቅነሳ ሪፖርት',
-    titleEn: 'Ranks, Time-in-Grade, Promotions & Demotions Report',
+    titleAm: 'የማዕረግ እድገት፣ የስራ ክፍል፣ መቆያ ጊዜ እና ኮሚሌቲቭ ኢፊሸንሲ ሪፖርት',
+    titleEn: 'Ranks, Work Unit, Time-in-Grade & Cumulative Efficiency Report',
+    subtitleAm: rankOrderSubtitleAm,
+    subtitleEn: rankOrderSubtitleEn,
     headers: [
       t(lang, 'ወታደራዊ መለያ', 'Mil. ID'),
       t(lang, 'ሙሉ ስም', 'Member Name'),
+      t(lang, 'የስራ ክፍል (ዕዝ / ክፍል)', 'Work Unit / Command'),
       t(lang, 'የቀድሞ ማዕረግ', 'Previous Rank'),
       t(lang, 'የቀድሞ ማዕረግ ያገኘበት ቀን', 'Previous Rank Date'),
       t(lang, 'አዲስ ማዕረግ', 'New Rank'),
       t(lang, 'አዲስ ማዕረግ ያገኘበት ቀን', 'New Rank Date'),
       t(lang, 'የማዕረግ መቆያ ጊዜ', 'Time-in-Grade'),
+      t(lang, 'ኮሚሌቲቭ ኢፊሸንሲ (/100%)', 'Cumulative Efficiency (/100%)'),
+      t(lang, 'የተሞላለት / ያልተሞላለት', 'Efficiency Status'),
       t(lang, 'ዓይነት', 'Type'),
       t(lang, 'ሁኔታ', 'Stage'),
     ],
-    rows: state.promotions.map((pr) => {
+    rows: sortedPromotionCases.map((pr) => {
+      const owner = state.personnel.find((p) => p.id === pr.personnelId);
+      const unitDisplay = owner
+        ? lang === 'am'
+          ? owner.commandAm && owner.commandAm !== owner.unitNameAm
+            ? `${owner.unitNameAm} (${owner.commandAm})`
+            : owner.unitNameAm
+          : owner.commandEn && owner.commandEn !== owner.unitNameEn
+          ? `${owner.unitNameEn} (${owner.commandEn})`
+          : owner.unitNameEn
+        : '—';
       const prevDate = resolvePrevDateFor(pr);
+      const eff = resolvePromoEfficiency(pr);
+      const effScore = eff
+        ? `${eff.cumulativeScore.toFixed(1)}% (${eff.completedPeriods}/${eff.totalRequiredPeriods})`
+        : `${(pr.cumulativeEfficiencyScore ?? pr.appraisalScore).toFixed(1)}%`;
+      const isEffFilled = eff ? eff.allYearsComplete : pr.efficiencyAllYearsComplete ?? true;
       const tenureInfo = calculateRankTenureEligibility({
         rankAm: pr.currentRankAm,
         rankEn: pr.currentRankEn,
@@ -882,11 +1077,14 @@ export function PromotionsModule() {
       return [
         pr.militaryId,
         lang === 'am' ? pr.memberNameAm : pr.memberNameEn,
+        unitDisplay,
         lang === 'am' ? pr.currentRankAm : pr.currentRankEn,
         formatDualDate(prevDate, lang),
         lang === 'am' ? pr.proposedRankAm : pr.proposedRankEn,
         formatDualDate(pr.effectiveDate, lang),
         tenureLabel,
+        effScore,
+        isEffFilled ? t(lang, 'የተሞላለት', 'Filled') : t(lang, 'ያልተሞላለት', 'Incomplete'),
         pr.actionType,
         pr.stage,
       ];
@@ -1062,6 +1260,102 @@ export function PromotionsModule() {
               )}
             </div>
           )}
+          {selectedCreateMember && createEfficiencyCheck && (
+            <div
+              className={`border p-3.5 space-y-2.5 ${
+                createEfficiencyCheck.meetsPromotionThreshold
+                  ? 'border-[#1B4332]/30 bg-emerald-50/50'
+                  : 'border-amber-300 bg-amber-50/60'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-semibold text-slate-900">
+                    {t(
+                      lang,
+                      'የቅድመ-እድገት የመቆያ ዓመታት ኢፊሸንሲ (100%) ማረጋገጫ',
+                      'Pre-Promotion Multi-Year Efficiency Verification (/100%)'
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-600 mt-0.5">
+                    {lang === 'am' ? createEfficiencyCheck.cadenceLabelAm : createEfficiencyCheck.cadenceLabelEn} ·{' '}
+                    {createEfficiencyCheck.requiredYears} {t(lang, 'ዓመት መቆያ', 'stay yrs')} ×{' '}
+                    <span className="font-mono font-semibold">{createEfficiencyCheck.yearWeightPercent}%</span>/
+                    {t(lang, 'ዓመት', 'yr')} · {t(lang, 'የተሞሉ ግምገማዎች', 'Evaluations filled')}:{' '}
+                    <span className="font-mono font-semibold">
+                      {createEfficiencyCheck.completedPeriods}/{createEfficiencyCheck.totalRequiredPeriods}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="text-right font-mono tabular-nums">
+                    <div className="text-[10px] text-slate-500 uppercase">
+                      {t(lang, 'ኮሚሌቲቭ ውጤት', 'Cumulative Score')}
+                    </div>
+                    <div
+                      className={`text-base font-bold ${
+                        createEfficiencyCheck.meetsPromotionThreshold ? 'text-[#1B4332]' : 'text-amber-800'
+                      }`}
+                    >
+                      {createEfficiencyCheck.cumulativeScore.toFixed(2)}%{' '}
+                      <span className="text-[11px] font-normal text-slate-500">/ 100%</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openMemberAppraisal(selectedCreateMember.id)}
+                    className="px-2.5 py-1.5 text-[11px] font-medium border border-[#1B4332] bg-white text-[#1B4332] hover:bg-emerald-50"
+                  >
+                    {t(lang, 'ኢፊሸንሲ ሙላ / አስተካክል', 'Fill / Edit Efficiency')}
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2">
+                {createEfficiencyCheck.years.map((yr) => (
+                  <div
+                    key={yr.yearIndex}
+                    className={`border px-2.5 py-1.5 text-[11px] font-mono tabular-nums ${
+                      yr.isYearComplete
+                        ? 'border-emerald-200 bg-white text-slate-800'
+                        : 'border-amber-200 bg-amber-50/70 text-amber-900'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[10px] text-slate-500">
+                      <span>
+                        {t(lang, `ዓመት ${yr.yearIndex}`, `Yr ${yr.yearIndex}`)} ({yr.ethiopianYear})
+                      </span>
+                      <span>{yr.weightPercent}%</span>
+                    </div>
+                    {createEfficiencyCheck.isOfficer ? (
+                      <div className="mt-0.5 font-semibold">
+                        {yr.h1Score !== null ? `${yr.h1Score}% → +${yr.weightedPoints.toFixed(1)}%` : t(lang, 'አልተሞላም', 'Missing')}
+                      </div>
+                    ) : (
+                      <div className="mt-0.5">
+                        <div className="text-[10px] text-slate-500">
+                          H1:{yr.h1Score ?? '—'} · H2:{yr.h2Score ?? '—'}
+                        </div>
+                        <div className="font-semibold">
+                          {yr.isYearComplete
+                            ? `${yr.annualAverage}% → +${yr.weightedPoints.toFixed(1)}%`
+                            : t(lang, 'ጎድሏል', 'Incomplete')}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {!createEfficiencyCheck.allYearsComplete && (
+                <div className="text-[11px] font-medium text-amber-900">
+                  {t(
+                    lang,
+                    `ማሳሰቢያ፡ የሁሉም ${createEfficiencyCheck.requiredYears} ዓመታት ኢፊሸንሲ ሳይሞላ እድገት መጠየቅ አይቻልም። "ኢፊሸንሲ ሙላ" የሚለውን ይጫኑ።`,
+                    `All ${createEfficiencyCheck.requiredYears} stay-year efficiencies must be filled before promotion submission.`
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </form>
       )}
 
@@ -1148,24 +1442,24 @@ export function PromotionsModule() {
 
       <div className="border border-slate-200 bg-white p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span className="text-xs font-semibold text-slate-900">
               {t(
                 lang,
-                `በማዕረግ መቆያ ጊዜ ብቁ አባላት (${eligibleMembers.length})`,
-                `Time-in-Grade Eligible Personnel (${eligibleMembers.length})`
+                `የማዕረግ ኢፊሸንሲ የተሞላለት እና ያልተሞላለት ዝርዝር (በማዕረግ ቅደም ተከተል)`,
+                `Rank Efficiency Completed vs Incomplete Roster (Rank Ordered)`
               )}
             </span>
-            <div className="inline-flex border border-slate-300 bg-white text-[11px]">
-              <button
-                type="button"
-                onClick={() => setTenureFilter('eligible')}
-                className={`px-2.5 py-1 font-medium ${
-                  tenureFilter === 'eligible' ? 'bg-[#1B4332] text-white' : 'text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                {t(lang, `ብቁ (${eligibleMembers.length})`, `Eligible (${eligibleMembers.length})`)}
-              </button>
+            {awaitingEfficiencyCount > 0 && (
+              <span className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5">
+                {t(
+                  lang,
+                  `${awaitingEfficiencyCount} አባላት የመቆያ ጊዜ ሞልተው ኢፊሸንሲ ይጠብቃሉ`,
+                  `${awaitingEfficiencyCount} tenure-met awaiting efficiency`
+                )}
+              </span>
+            )}
+            <div className="inline-flex flex-wrap border border-slate-300 bg-white text-[11px]">
               <button
                 type="button"
                 onClick={() => setTenureFilter('all')}
@@ -1173,71 +1467,181 @@ export function PromotionsModule() {
                   tenureFilter === 'all' ? 'bg-[#1B4332] text-white' : 'text-slate-700 hover:bg-slate-50'
                 }`}
               >
-                {t(lang, `ሁሉም በደረጃ (${trackedScheduleRows.length})`, `All Tracked (${trackedScheduleRows.length})`)}
+                {t(lang, `ሁሉም (${personnelTenureAssessments.length})`, `All (${personnelTenureAssessments.length})`)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTenureFilter('filled')}
+                className={`px-2.5 py-1 font-medium border-l border-slate-200 ${
+                  tenureFilter === 'filled' ? 'bg-[#1B4332] text-white' : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {t(lang, `የተሞላለት (${filledMembers.length})`, `Filled (${filledMembers.length})`)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTenureFilter('unfilled')}
+                className={`px-2.5 py-1 font-medium border-l border-slate-200 ${
+                  tenureFilter === 'unfilled' ? 'bg-[#1B4332] text-white' : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {t(lang, `ያልተሞላለት (${unfilledMembers.length})`, `Incomplete (${unfilledMembers.length})`)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTenureFilter('eligible')}
+                className={`px-2.5 py-1 font-medium border-l border-slate-200 ${
+                  tenureFilter === 'eligible' ? 'bg-[#1B4332] text-white' : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {t(lang, `ብቁ ≥85% (${eligibleMembers.length})`, `Ready ≥85% (${eligibleMembers.length})`)}
               </button>
             </div>
+            <select
+              aria-label={t(lang, 'የማዕረግ ቅደም ተከተል', 'Rank Order')}
+              value={rankSortDir}
+              onChange={(e) => setRankSortDir(e.target.value as RankSortDirection)}
+              className="border border-slate-300 px-2.5 py-1 text-[11px] bg-white text-slate-700"
+            >
+              <option value="desc">{t(lang, 'በማዕረግ ቅደም ተከተል: ከትልቁ → ትንሹ', 'Rank Order: High → Low')}</option>
+              <option value="asc">{t(lang, 'በማዕረግ ቅደም ተከተል: ከትንሹ → ትልቁ', 'Rank Order: Low → High')}</option>
+            </select>
           </div>
-          <button onClick={() => setShowEligible((v) => !v)} className="text-xs text-[#1B4332] hover:underline">
-            {showEligible ? t(lang, 'ደብቅ', 'Hide') : t(lang, 'አሳይ', 'Show')}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <ReportExportToolbar report={rosterReport} lang={lang} onExported={showToast} />
+            <button onClick={() => setShowEligible((v) => !v)} className="text-xs text-[#1B4332] hover:underline">
+              {showEligible ? t(lang, 'ደብቅ', 'Hide') : t(lang, 'አሳይ', 'Show')}
+            </button>
+          </div>
         </div>
         {showEligible && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {(tenureFilter === 'eligible' ? eligibleMembers : trackedScheduleRows).map(({ member: m, tenure }) => (
-              <div key={m.id} className="border border-slate-200 p-3 bg-slate-50/50 text-xs flex flex-col justify-between gap-2">
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-slate-500">{m.militaryId}</span>
-                    <StatusText
-                      tone={tenure.isTenureMet ? 'success' : 'warning'}
-                      label={
-                        tenure.isTenureMet
-                          ? t(lang, 'የመቆያ ጊዜ ሞልቷል', 'Tenure Met')
-                          : tenure.remaining
-                          ? t(lang, `ቀሪ ${tenure.remaining.years}ዓ ${tenure.remaining.months}ወ`, `${tenure.remaining.years}y ${tenure.remaining.months}m left`)
-                          : t(lang, 'በሂደት', 'Pending')
-                      }
-                    />
-                  </div>
-                  <div className="font-medium text-slate-900 mt-1">{lang === 'am' ? m.fullNameAm : m.fullNameEn}</div>
-                  <div className="text-slate-700 mt-0.5 tabular-nums">
-                    {lang === 'am' ? tenure.currentRank.shortAm : tenure.currentRank.rankEn}
-                    {tenure.tenureRule && (
-                      <>
-                        {' → '}
-                        <span className="font-semibold text-[#1B4332]">
-                          {lang === 'am' ? tenure.tenureRule.toShortAm : tenure.tenureRule.toEn}
+            {displayedRosterRows.map(
+              ({ member: m, tenure, efficiency }) => (
+                <div
+                  key={m.id}
+                  className="border border-slate-200 p-3 bg-slate-50/50 text-xs flex flex-col justify-between gap-2.5"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-slate-500">{m.militaryId}</span>
+                      <StatusText
+                        tone={
+                          efficiency.allYearsComplete && tenure.isTenureMet && efficiency.meetsPromotionThreshold
+                            ? 'success'
+                            : efficiency.allYearsComplete
+                            ? 'success'
+                            : 'warning'
+                        }
+                        label={
+                          efficiency.allYearsComplete
+                            ? tenure.isTenureMet && efficiency.meetsPromotionThreshold
+                              ? t(lang, 'የተሞላለት · ሙሉ ብቁ', 'Filled · Promo Ready')
+                              : t(lang, 'የተሞላለት', 'Filled')
+                            : t(
+                                lang,
+                                `ያልተሞላለት (${efficiency.completedPeriods}/${efficiency.totalRequiredPeriods})`,
+                                `Incomplete (${efficiency.completedPeriods}/${efficiency.totalRequiredPeriods})`
+                              )
+                        }
+                      />
+                    </div>
+                    <div className="font-medium text-slate-900 mt-1">
+                      {lang === 'am' ? m.fullNameAm : m.fullNameEn}
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5 truncate" title={lang === 'am' ? `${m.unitNameAm} · ${m.positionAm}` : `${m.unitNameEn} · ${m.positionEn}`}>
+                      <span className="font-medium text-slate-800">
+                        {t(lang, 'የስራ ክፍል', 'Unit')}: {lang === 'am' ? m.unitNameAm : m.unitNameEn}
+                      </span>
+                      {(m.positionAm || m.positionEn) && (
+                        <span className="text-slate-500"> · {lang === 'am' ? m.positionAm : m.positionEn}</span>
+                      )}
+                    </div>
+                    <div className="text-slate-700 mt-0.5 tabular-nums">
+                      {lang === 'am' ? tenure.currentRank.shortAm : tenure.currentRank.rankEn}
+                      {tenure.tenureRule && (
+                        <>
+                          {' → '}
+                          <span className="font-semibold text-[#1B4332]">
+                            {lang === 'am' ? tenure.tenureRule.toShortAm : tenure.tenureRule.toEn}
+                          </span>
+                          {` (${tenure.tenureRule.requiredYears} ${t(lang, 'ዓመት', 'yrs')})`}
+                        </>
+                      )}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-600 mt-1 tabular-nums">
+                      {t(lang, 'የቆየበት', 'Elapsed')}: {tenure.elapsed.years}
+                      {t(lang, 'ዓ', 'y')} {tenure.elapsed.months}
+                      {t(lang, 'ወ', 'm')} {tenure.elapsed.days}
+                      {t(lang, 'ቀ', 'd')} ·{' '}
+                      <span className="font-semibold text-[#1B4332]">
+                        {t(lang, 'ኮሚሌቲቭ', 'Cum.')}: {efficiency.cumulativeScore.toFixed(1)}/100%
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-1">
+                      {lang === 'am' ? efficiency.cadenceLabelAm : efficiency.cadenceLabelEn} ·{' '}
+                      {efficiency.yearWeightPercent}%/{t(lang, 'ዓመት', 'yr')} (
+                      {efficiency.completedPeriods}/{efficiency.totalRequiredPeriods})
+                    </div>
+                    <div className="flex flex-wrap gap-1 mt-1.5">
+                      {efficiency.years.map((yr) => (
+                        <span
+                          key={yr.yearIndex}
+                          className={`px-1.5 py-0.5 text-[10px] font-mono border tabular-nums ${
+                            yr.isYearComplete
+                              ? 'border-emerald-200 bg-white text-slate-800'
+                              : 'border-amber-200 bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {t(lang, `ዓ${yr.yearIndex}`, `Y${yr.yearIndex}`)}:{yr.weightedPoints.toFixed(1)}%
                         </span>
-                        {` (${tenure.tenureRule.requiredYears} ${t(lang, 'ዓመት', 'yrs')})`}
+                      ))}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-500 mt-1 tabular-nums">
+                      {t(lang, 'የማዕረግ ቀን', 'Rank Date')}: {formatEthiopicShort(tenure.rankStartDateIso, lang)}
+                      {tenure.eligibleDateIso &&
+                        ` → ${t(lang, 'ብቁ ቀን', 'Elig.')}: ${formatEthiopicShort(tenure.eligibleDateIso, lang)}`}
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5">
+                    {tenure.isTenureMet && efficiency.meetsPromotionThreshold ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            applyMemberSelection(m.id);
+                            setNewRankDate(todayIso);
+                            setShowCreate(true);
+                          }}
+                          className="flex-1 py-1.5 text-[11px] font-medium bg-[#1B4332] text-white hover:bg-[#143326]"
+                        >
+                          {t(lang, 'ለእድገት አቅርብ', 'Propose Promotion')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openMemberAppraisal(m.id)}
+                          className="px-2.5 py-1.5 text-[11px] font-medium border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                        >
+                          {t(lang, 'ግምገማ', 'Eval')}
+                        </button>
                       </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openMemberAppraisal(m.id)}
+                        className="w-full py-1.5 text-[11px] font-medium border border-[#1B4332] bg-white text-[#1B4332] hover:bg-emerald-50"
+                      >
+                        {t(
+                          lang,
+                          `ኢፊሸንሲ ሙላ (${efficiency.completedPeriods}/${efficiency.totalRequiredPeriods})`,
+                          `Fill Efficiency (${efficiency.completedPeriods}/${efficiency.totalRequiredPeriods})`
+                        )}
+                      </button>
                     )}
                   </div>
-                  <div className="text-[11px] font-mono text-slate-600 mt-1 tabular-nums">
-                    {t(lang, 'የቆየበት', 'Elapsed')}: {tenure.elapsed.years}
-                    {t(lang, 'ዓ', 'y')} {tenure.elapsed.months}
-                    {t(lang, 'ወ', 'm')} {tenure.elapsed.days}
-                    {t(lang, 'ቀ', 'd')} · {t(lang, 'ግምገማ', 'Score')}: {m.latestAppraisalScore}%
-                  </div>
-                  <div className="text-[11px] font-mono text-slate-500 mt-0.5 tabular-nums">
-                    {t(lang, 'የማዕረግ ቀን', 'Rank Date')}: {formatEthiopicShort(tenure.rankStartDateIso, lang)}
-                    {tenure.eligibleDateIso && ` → ${t(lang, 'ብቁ ቀን', 'Elig.')}: ${formatEthiopicShort(tenure.eligibleDateIso, lang)}`}
-                  </div>
                 </div>
-                {tenure.isTenureMet && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      applyMemberSelection(m.id);
-                      setNewRankDate(todayIso);
-                      setShowCreate(true);
-                    }}
-                    className="w-full py-1.5 text-[11px] font-medium bg-[#1B4332] text-white hover:bg-[#143326]"
-                  >
-                    {t(lang, 'ለእድገት አቅርብ', 'Propose Promotion')}
-                  </button>
-                )}
-              </div>
-            ))}
+              )
+            )}
           </div>
         )}
       </div>
@@ -1247,29 +1651,50 @@ export function PromotionsModule() {
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
               <th className="py-3 px-4">{t(lang, 'አባል', 'Member')}</th>
+              <th className="py-3 px-4">{t(lang, 'የስራ ክፍል (ዕዝ / ክፍል)', 'Work Unit / Command')}</th>
               <th className="py-3 px-4">{t(lang, 'የቀድሞ ማዕረግ እና ቀን', 'Previous Rank & Date')}</th>
               <th className="py-3 px-4">{t(lang, 'አዲስ ማዕረግ እና ቀን', 'New Rank & Date')}</th>
               <th className="py-3 px-4">{t(lang, 'የመቆያ ጊዜ', 'Time-in-Grade')}</th>
+              <th className="py-3 px-4">{t(lang, 'ኮሚሌቲቭ ኢፊሸንሲ (/100%)', 'Cumulative Eff. (/100%)')}</th>
               <th className="py-3 px-4">{t(lang, 'ዓይነት', 'Type')}</th>
               <th className="py-3 px-4">{t(lang, 'ሁኔታ', 'Stage')}</th>
               <th className="py-3 px-4 text-right">{t(lang, 'ውሳኔ / CRUD', 'Actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 text-sm">
-            {state.promotions.map((pr) => {
+            {sortedPromotionCases.map((pr) => {
+              const owner = state.personnel.find((p) => p.id === pr.personnelId);
               const prevDate = resolvePrevDateFor(pr);
+              const prEff = resolvePromoEfficiency(pr);
               const prTenure = calculateRankTenureEligibility({
                 rankAm: pr.currentRankAm,
                 rankEn: pr.currentRankEn,
                 rankStartDateIso: prevDate,
                 asOfDateIso: pr.effectiveDate,
               });
+              const displayCumScore = prEff
+                ? prEff.cumulativeScore
+                : pr.cumulativeEfficiencyScore ?? pr.appraisalScore;
+              const isEffComplete = prEff ? prEff.allYearsComplete : pr.efficiencyAllYearsComplete ?? true;
+              const ratioLabel = prEff
+                ? `${prEff.completedPeriods}/${prEff.totalRequiredPeriods}`
+                : pr.efficiencyCompletionRatio;
               return (
                 <tr key={pr.id} className="hover:bg-slate-50/70">
                   <td className="py-3.5 px-4">
                     <div className="font-medium text-slate-900">{lang === 'am' ? pr.memberNameAm : pr.memberNameEn}</div>
                     <div className="text-xs font-mono text-slate-500">{pr.militaryId}</div>
                     <div className="text-xs text-slate-500 mt-0.5">{lang === 'am' ? pr.committeeNoteAm : pr.committeeNoteEn}</div>
+                  </td>
+                  <td className="py-3.5 px-4 text-xs">
+                    <div className="font-medium text-slate-800">
+                      {owner ? (lang === 'am' ? owner.unitNameAm : owner.unitNameEn) : '—'}
+                    </div>
+                    {owner && (
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {lang === 'am' ? owner.positionAm : owner.positionEn}
+                      </div>
+                    )}
                   </td>
                   <td className="py-3.5 px-4 text-xs">
                     <div className="font-medium text-slate-800">{lang === 'am' ? pr.currentRankAm : pr.currentRankEn}</div>
@@ -1293,6 +1718,22 @@ export function PromotionsModule() {
                       </div>
                     )}
                   </td>
+                  <td className="py-3.5 px-4 text-xs font-mono tabular-nums">
+                    <div
+                      className={`font-semibold ${
+                        isEffComplete && displayCumScore >= 85 ? 'text-[#1B4332]' : 'text-amber-800'
+                      }`}
+                    >
+                      {displayCumScore.toFixed(1)}% <span className="text-slate-400 font-normal">/ 100%</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {ratioLabel
+                        ? `${ratioLabel} · ${isEffComplete ? t(lang, 'የተሞላለት', 'Filled') : t(lang, 'ያልተሞላለት', 'Incomplete')}`
+                        : isEffComplete
+                        ? t(lang, 'የተሞላለት', 'Filled')
+                        : t(lang, 'ያልተሞላለት', 'Incomplete')}
+                    </div>
+                  </td>
                   <td className="py-3.5 px-4 text-xs">
                     <StatusText tone={pr.actionType === 'Promotion' ? 'success' : 'danger'} label={pr.actionType} />
                   </td>
@@ -1303,7 +1744,31 @@ export function PromotionsModule() {
                     <div className="inline-flex items-center gap-1.5">
                       {pr.stage !== 'Approved' && pr.stage !== 'Rejected' && (
                         <>
-                          <button onClick={() => advancePromotion(pr.id, 'Approved', pr.effectiveDate)} className="px-2.5 py-1 text-xs bg-[#1B4332] text-white">
+                          {pr.actionType === 'Promotion' && prEff && !prEff.allYearsComplete && (
+                            <button
+                              type="button"
+                              onClick={() => openMemberAppraisal(pr.personnelId)}
+                              className="px-2 py-1 text-xs border border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                            >
+                              {t(lang, 'ኢፊሸንሲ ሙላ', 'Fill Eff.')}
+                            </button>
+                          )}
+                          <button
+                            onClick={() => {
+                              if (pr.actionType === 'Promotion' && prEff && (!prEff.allYearsComplete || prEff.cumulativeScore < 85)) {
+                                showToast(
+                                  t(
+                                    lang,
+                                    `እድገት ከመጽደቁ በፊት የሁሉም ${prEff.requiredYears} ዓመት ኢፊሸንሲ (${prEff.completedPeriods}/${prEff.totalRequiredPeriods}) ተሞልቶ ኮሚሌቲቭ ውጤት ≥ 85% መሆን አለበት`,
+                                    `All ${prEff.requiredYears}-year efficiencies (${prEff.completedPeriods}/${prEff.totalRequiredPeriods}) and cumulative ≥ 85% required before approval`
+                                  )
+                                );
+                                return;
+                              }
+                              advancePromotion(pr.id, 'Approved', pr.effectiveDate);
+                            }}
+                            className="px-2.5 py-1 text-xs bg-[#1B4332] text-white"
+                          >
                             {t(lang, 'አጽድቅ', 'Approve')}
                           </button>
                           <button onClick={() => advancePromotion(pr.id, 'Rejected')} className="px-2.5 py-1 text-xs border border-slate-300">

@@ -43,6 +43,7 @@ import { generatePermanentMilitaryId, generateTempRecruitId } from '../data/ethi
 import { OracleImportPreparedRow } from '../utils/oracleImport';
 import { normalizeRecruitQuotaPlan } from '../data/recruitQuotaSeed';
 import { calculateEthiopianIncomeTax } from '../utils/servicePayment';
+import { computeMemberCumulativeEfficiency } from '../utils/efficiencyCalculator';
 import { formatDualDate, isoToEthiopic } from '../utils/ethiopianCalendar';
 import { diffEthiopicDates, resolveRankRetirementRule } from '../utils/retirementLaw';
 import {
@@ -262,11 +263,18 @@ interface ERPContextValue {
   updateTraining: (id: string, patch: Partial<TrainingRecord>) => void;
   deleteTraining: (id: string) => void;
 
-  // M07 Appraisal CRUD
+  // M07 Appraisal & Rank-Tenure Efficiency CRUD
+  focusedAppraisalMemberId: string | null;
+  openMemberAppraisal: (personnelId: string) => void;
+  clearFocusedAppraisalMemberId: () => void;
   createAppraisal: (apr: Omit<AppraisalRecord, 'id'>) => void;
   updateAppraisal: (id: string, patch: Partial<AppraisalRecord>) => void;
   deleteAppraisal: (id: string) => void;
   resolveAppraisalAppeal: (appraisalId: string) => void;
+  saveMemberEfficiencyBatch: (
+    personnelId: string,
+    entries: Array<Omit<AppraisalRecord, 'id'>>
+  ) => void;
 
   // M08 Discipline CRUD
   createDiscipline: (dis: Omit<DisciplineCase, 'id'>) => void;
@@ -602,6 +610,17 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
 
   const clearFocusedCredentialMemberId = useCallback(() => {
     setFocusedCredentialMemberId(null);
+  }, []);
+
+  const [focusedAppraisalMemberId, setFocusedAppraisalMemberId] = useState<string | null>(null);
+
+  const openMemberAppraisal = useCallback((personnelId: string) => {
+    setFocusedAppraisalMemberId(personnelId);
+    setActiveModule('appraisal');
+  }, []);
+
+  const clearFocusedAppraisalMemberId = useCallback(() => {
+    setFocusedAppraisalMemberId(null);
   }, []);
 
   const showToast = useCallback((msg: string) => {
@@ -2416,17 +2435,31 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
     [commitState, msgDeleted, showToast]
   );
 
-  // M07 Appraisal CRUD
+  // M07 Appraisal CRUD & Rank-Tenure Cumulative Efficiency Sync
+  const recomputeMemberScore = (
+    personnelList: PersonnelRecord[],
+    appraisalsList: AppraisalRecord[],
+    targetPersonnelId: string
+  ): PersonnelRecord[] =>
+    personnelList.map((p) => {
+      if (p.id !== targetPersonnelId) return p;
+      const eff = computeMemberCumulativeEfficiency(p, appraisalsList);
+      return eff.completedPeriods > 0
+        ? { ...p, latestAppraisalScore: eff.cumulativeScore }
+        : p;
+    });
+
   const createAppraisal = useCallback(
     (apr: Omit<AppraisalRecord, 'id'>) => {
       commitState(
-        (prev) => ({
-          ...prev,
-          appraisals: [{ ...apr, id: `apr-${Date.now()}` }, ...prev.appraisals],
-          personnel: prev.personnel.map((p) =>
-            p.id === apr.personnelId ? { ...p, latestAppraisalScore: apr.score } : p
-          ),
-        }),
+        (prev) => {
+          const nextAppraisals = [{ ...apr, id: `apr-${Date.now()}` }, ...prev.appraisals];
+          return {
+            ...prev,
+            appraisals: nextAppraisals,
+            personnel: recomputeMemberScore(prev.personnel, nextAppraisals, apr.personnelId),
+          };
+        },
         { module: 'Performance Appraisal', action: 'CREATE_APPRAISAL', target: apr.memberNameEn }
       );
       showToast(msgCreated);
@@ -2437,10 +2470,18 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
   const updateAppraisal = useCallback(
     (id: string, patch: Partial<AppraisalRecord>) => {
       commitState(
-        (prev) => ({
-          ...prev,
-          appraisals: prev.appraisals.map((a) => (a.id === id ? { ...a, ...patch } : a)),
-        }),
+        (prev) => {
+          const existing = prev.appraisals.find((a) => a.id === id);
+          const nextAppraisals = prev.appraisals.map((a) => (a.id === id ? { ...a, ...patch } : a));
+          const targetPid = patch.personnelId ?? existing?.personnelId;
+          return {
+            ...prev,
+            appraisals: nextAppraisals,
+            personnel: targetPid
+              ? recomputeMemberScore(prev.personnel, nextAppraisals, targetPid)
+              : prev.personnel,
+          };
+        },
         { module: 'Performance Appraisal', action: 'UPDATE_APPRAISAL', target: id }
       );
       showToast(msgUpdated);
@@ -2451,7 +2492,17 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
   const deleteAppraisal = useCallback(
     (id: string) => {
       commitState(
-        (prev) => ({ ...prev, appraisals: prev.appraisals.filter((a) => a.id !== id) }),
+        (prev) => {
+          const existing = prev.appraisals.find((a) => a.id === id);
+          const nextAppraisals = prev.appraisals.filter((a) => a.id !== id);
+          return {
+            ...prev,
+            appraisals: nextAppraisals,
+            personnel: existing
+              ? recomputeMemberScore(prev.personnel, nextAppraisals, existing.personnelId)
+              : prev.personnel,
+          };
+        },
         { module: 'Performance Appraisal', action: 'DELETE_APPRAISAL', target: id }
       );
       showToast(msgDeleted);
@@ -2462,17 +2513,66 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
   const resolveAppraisalAppeal = useCallback(
     (appraisalId: string) => {
       commitState(
-        (prev) => ({
-          ...prev,
-          appraisals: prev.appraisals.map((a) =>
-            a.id === appraisalId ? { ...a, appealStatus: 'Resolved', score: Math.min(100, a.score + 3) } : a
-          ),
-        }),
+        (prev) => {
+          const existing = prev.appraisals.find((a) => a.id === appraisalId);
+          const nextAppraisals = prev.appraisals.map((a) =>
+            a.id === appraisalId
+              ? { ...a, appealStatus: 'Resolved' as const, score: Math.min(100, a.score + 3) }
+              : a
+          );
+          return {
+            ...prev,
+            appraisals: nextAppraisals,
+            personnel: existing
+              ? recomputeMemberScore(prev.personnel, nextAppraisals, existing.personnelId)
+              : prev.personnel,
+          };
+        },
         { module: 'Performance Appraisal', action: 'RESOLVE_APPEAL', target: appraisalId }
       );
       showToast(lang === 'am' ? 'የግምገማ ይግባኝ ውሳኔ አግኝቷል' : 'Appraisal appeal resolved');
     },
     [commitState, lang, showToast]
+  );
+
+  const saveMemberEfficiencyBatch = useCallback(
+    (personnelId: string, entries: Array<Omit<AppraisalRecord, 'id'>>) => {
+      const targetMember = state.personnel.find((p) => p.id === personnelId);
+      if (!targetMember) return;
+      const stamped: AppraisalRecord[] = entries.map((e, idx) => ({
+        ...e,
+        id: `apr-${personnelId}-${e.rankCodeAtEval ?? targetMember.rankCode}-y${e.stayYearNumber ?? idx + 1}-${e.evalCycle ?? 'Annual'}-${Date.now()}-${idx}`,
+      }));
+
+      commitState(
+        (prev) => {
+          const currentRankCode = targetMember.rankCode;
+          // Keep appraisals for other personnel OR other rank cycles; replace current rank cycle slots cleanly
+          const preserved = prev.appraisals.filter(
+            (a) =>
+              a.personnelId !== personnelId ||
+              (a.rankCodeAtEval && a.rankCodeAtEval !== currentRankCode)
+          );
+          const nextAppraisals = [...stamped, ...preserved];
+          return {
+            ...prev,
+            appraisals: nextAppraisals,
+            personnel: recomputeMemberScore(prev.personnel, nextAppraisals, personnelId),
+          };
+        },
+        {
+          module: 'Performance Appraisal',
+          action: 'SAVE_CUMULATIVE_EFFICIENCY',
+          target: targetMember.militaryId,
+        }
+      );
+      showToast(
+        lang === 'am'
+          ? 'የዓመታዊ ኢፊሸንሲ ውጤቶች እና ኮሚሌቲቭ (100%) ተቀምጧል'
+          : 'Multi-year efficiency & cumulative score saved'
+      );
+    },
+    [commitState, lang, showToast, state.personnel]
   );
 
   // M08 Discipline CRUD
@@ -3390,10 +3490,14 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
         createTraining,
         updateTraining,
         deleteTraining,
+        focusedAppraisalMemberId,
+        openMemberAppraisal,
+        clearFocusedAppraisalMemberId,
         createAppraisal,
         updateAppraisal,
         deleteAppraisal,
         resolveAppraisalAppeal,
+        saveMemberEfficiencyBatch,
         createDiscipline,
         updateDiscipline,
         deleteDiscipline,

@@ -26,6 +26,7 @@ import {
   compareByRankOrder,
 } from '../utils/retirementLaw';
 import { calculateRankTenureEligibility } from '../utils/rankTenureRules';
+import { computeMemberCumulativeEfficiency } from '../utils/efficiencyCalculator';
 import { ModuleHeader, PortraitAvatar, StatusText } from '../components/UIPrimitives';
 import { EthiopianDateInput } from '../components/EthiopianDateInput';
 import { ReportExportToolbar } from '../components/ReportExportToolbar';
@@ -715,9 +716,11 @@ export function ReportsModule() {
     | 'heirs'
     | 'archive'
     | 'promotions'
+    | 'rankEfficiency'
     | 'audit'
   >('personnel');
   const [rankSortDir, setRankSortDir] = useState<RankSortDirection>('desc');
+  const [rankEfficiencyScope, setRankEfficiencyScope] = useState<'all' | 'filled' | 'unfilled'>('all');
   const [heirMemberId, setHeirMemberId] = useState<string>(state.personnel[0]?.id ?? 'ALL');
   const [selectedQuotaPlanId, setSelectedQuotaPlanId] = useState<string>(
     (state.recruitQuotaPlans ?? []).find((p) => p.fiscalYearEc === 2020)?.id ??
@@ -1305,23 +1308,43 @@ export function ReportsModule() {
     },
     promotions: {
       filePrefix: 'ENDF-Promotions-Report',
-      titleAm: 'የማዕረግ እድገት እና ቅነሳ ሪፖርት (ከቀድሞ እና አዲስ ማዕረግ ቀን ጋር)',
-      titleEn: 'Promotions & Rank Movements Report (With Previous & New Rank Dates)',
+      titleAm: 'የማዕረግ እድገት፣ የስራ ክፍል እና ኮሚሌቲቭ ኢፊሸንሲ ሪፖርት',
+      titleEn: 'Promotions, Work Unit & Cumulative Efficiency Report',
       subtitleAm: rankOrderNoteAm,
       subtitleEn: rankOrderNoteEn,
       headers: [
         t(lang, 'መለያ', 'Mil. ID'),
         t(lang, 'ስም', 'Name'),
+        t(lang, 'የስራ ክፍል (ዕዝ / ክፍል)', 'Work Unit / Command'),
         t(lang, 'የቀድሞ ማዕረግ', 'Previous Rank'),
         t(lang, 'የቀድሞ ማዕረግ ያገኘበት ቀን', 'Previous Rank Date'),
         t(lang, 'አዲስ ማዕረግ', 'New Rank'),
         t(lang, 'አዲስ ማዕረግ ያገኘበት ቀን', 'New Rank Date'),
         t(lang, 'የማዕረግ መቆያ ጊዜ', 'Time-in-Grade'),
+        t(lang, 'ኮሚሌቲቭ ኢፊሸንሲ (/100%)', 'Cumulative Eff. (/100%)'),
+        t(lang, 'የተሞላለት / ያልተሞላለት', 'Efficiency Status'),
         t(lang, 'ዓይነት', 'Type'),
         t(lang, 'ሁኔታ', 'Stage'),
       ],
       rows: sortedPromotions.map((pr) => {
         const owner = state.personnel.find((p) => p.id === pr.personnelId);
+        const unitLabel = owner
+          ? lang === 'am'
+            ? owner.commandAm && owner.commandAm !== owner.unitNameAm
+              ? `${owner.unitNameAm} (${owner.commandAm})`
+              : owner.unitNameAm
+            : owner.commandEn && owner.commandEn !== owner.unitNameEn
+            ? `${owner.unitNameEn} (${owner.commandEn})`
+            : owner.unitNameEn
+          : '—';
+        const eff =
+          owner && owner.rankAm === pr.currentRankAm
+            ? computeMemberCumulativeEfficiency(owner, state.appraisals)
+            : null;
+        const effScore = eff
+          ? `${eff.cumulativeScore.toFixed(1)}% (${eff.completedPeriods}/${eff.totalRequiredPeriods})`
+          : `${(pr.cumulativeEfficiencyScore ?? pr.appraisalScore).toFixed(1)}%`;
+        const isEffFilled = eff ? eff.allYearsComplete : pr.efficiencyAllYearsComplete ?? true;
         const prevDate = pr.previousRankDate || owner?.currentRankDate || owner?.serviceStartDate || pr.effectiveDate;
         const tenure = calculateRankTenureEligibility({
           rankAm: pr.currentRankAm,
@@ -1335,16 +1358,100 @@ export function ReportsModule() {
         return [
           pr.militaryId,
           lang === 'am' ? pr.memberNameAm : pr.memberNameEn,
+          unitLabel || '—',
           lang === 'am' ? pr.currentRankAm : pr.currentRankEn,
           formatDualDate(prevDate, lang),
           lang === 'am' ? pr.proposedRankAm : pr.proposedRankEn,
           formatDualDate(pr.effectiveDate, lang),
           tenureLabel,
+          effScore,
+          isEffFilled ? t(lang, 'የተሞላለት', 'Filled') : t(lang, 'ያልተሞላለት', 'Incomplete'),
           pr.actionType,
           pr.stage,
         ];
       }),
     },
+    rankEfficiency: (() => {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const assessed = sortedPersonnel.map((p) => ({
+        member: p,
+        summary: computeMemberCumulativeEfficiency(p, state.appraisals),
+        tenure: calculateRankTenureEligibility({
+          rankCode: p.rankCode,
+          rankAm: p.rankAm,
+          rankEn: p.rankEn,
+          rankStartDateIso: p.currentRankDate || p.serviceStartDate,
+          asOfDateIso: todayIso,
+        }),
+      }));
+      const filtered = assessed.filter(({ summary }) => {
+        if (rankEfficiencyScope === 'filled') return summary.allYearsComplete;
+        if (rankEfficiencyScope === 'unfilled') return !summary.allYearsComplete;
+        return true;
+      });
+      return {
+        filePrefix: `ENDF-Rank-Efficiency-${rankEfficiencyScope}`,
+        titleAm:
+          rankEfficiencyScope === 'filled'
+            ? 'የማዕረግ ኢፊሸንሲ የተሞላላቸው አባላት ሪፖርት (ከስራ ክፍል ጋር)'
+            : rankEfficiencyScope === 'unfilled'
+            ? 'የማዕረግ ኢፊሸንሲ ያልተሞላላቸው አባላት ሪፖርት (ከስራ ክፍል ጋር)'
+            : 'የማዕረግ ኢፊሸንሲ የተሞላለት እና ያልተሞላለት ሪፖርት (በማዕረግ ቅደም ተከተል)',
+        titleEn:
+          rankEfficiencyScope === 'filled'
+            ? 'Rank Efficiency Completed Report (With Work Unit)'
+            : rankEfficiencyScope === 'unfilled'
+            ? 'Rank Efficiency Incomplete Report (With Work Unit)'
+            : 'Rank Efficiency Report (Filled vs Incomplete, Rank-Ordered)',
+        subtitleAm: `${rankOrderNoteAm} · ከስራ ክፍል (ዕዝ/ክፍል) ጋር`,
+        subtitleEn: `${rankOrderNoteEn} · Includes Work Unit / Command`,
+        headers: [
+          t(lang, 'ወታደራዊ መለያ', 'Mil. ID'),
+          t(lang, 'ሙሉ ስም', 'Member'),
+          t(lang, 'ማዕረግ', 'Rank'),
+          t(lang, 'የስራ ክፍል (ዕዝ / ክፍል)', 'Work Unit / Command'),
+          t(lang, 'የስራ መደብ', 'Position'),
+          t(lang, 'ምድብ / ድግግሞሽ', 'Group / Cadence'),
+          t(lang, 'የመቆያ ጊዜ', 'Time-in-Grade'),
+          t(lang, 'የተሞሉ ዙሮች', 'Filled Cycles'),
+          t(lang, 'ኮሚሌቲቭ (/100%)', 'Cumulative (/100%)'),
+          t(lang, 'ሁኔታ (የተሞላለት / ያልተሞላለት)', 'Status'),
+        ],
+        rows: filtered.map(({ member: m, summary, tenure }) => {
+          const unitLabel =
+            lang === 'am'
+              ? m.commandAm && m.commandAm !== m.unitNameAm
+                ? `${m.unitNameAm} (${m.commandAm})`
+                : m.unitNameAm
+              : m.commandEn && m.commandEn !== m.unitNameEn
+              ? `${m.unitNameEn} (${m.commandEn})`
+              : m.unitNameEn;
+          const tenureLabel = tenure.requiredYears
+            ? `${tenure.elapsed.years}${t(lang, 'ዓ', 'y')} ${tenure.elapsed.months}${t(lang, 'ወ', 'm')} / ${tenure.requiredYears} ${t(lang, 'ዓመት', 'yrs')}`
+            : `${tenure.elapsed.years}${t(lang, 'ዓ', 'y')} ${tenure.elapsed.months}${t(lang, 'ወ', 'm')}`;
+          return [
+            m.militaryId,
+            lang === 'am' ? m.fullNameAm : m.fullNameEn,
+            lang === 'am' ? m.rankAm : m.rankEn,
+            unitLabel || '—',
+            (lang === 'am' ? m.positionAm : m.positionEn) || '—',
+            lang === 'am' ? summary.cadenceLabelAm : summary.cadenceLabelEn,
+            tenureLabel,
+            `${summary.completedPeriods}/${summary.totalRequiredPeriods}`,
+            `${summary.cumulativeScore.toFixed(1)}%`,
+            summary.allYearsComplete
+              ? summary.meetsPromotionThreshold
+                ? t(lang, 'የተሞላለት · ብቁ (≥85%)', 'Filled · Ready (≥85%)')
+                : t(lang, 'የተሞላለት (ከ85% በታች)', 'Filled (Below 85%)')
+              : t(
+                  lang,
+                  `ያልተሞላለት (${summary.completedPeriods}/${summary.totalRequiredPeriods})`,
+                  `Incomplete (${summary.completedPeriods}/${summary.totalRequiredPeriods})`
+                ),
+          ];
+        }),
+      };
+    })(),
     audit: {
       filePrefix: 'ENDF-Audit-Trail-Report',
       titleAm: 'የሲስተም ኦዲት ሎግ ሪፖርት',
@@ -1412,7 +1519,8 @@ export function ReportsModule() {
             <option value="retirementLaw">{t(lang, '13b. የመከላከያ ጡረታ ህግ ስሌት ሪፖርት (45–60 ዓመት)', '13b. ENDF Statutory Retirement Law (45–60 yrs)')}</option>
             <option value="heirs">{t(lang, '14. የወራሽ ቤተሰብ 100% ሪፖርት (በግለሰብ)', '14. Individual Heir Family Report (100%)')}</option>
             <option value="archive">{t(lang, '17. የማህደር እና ጎደሎ ሰነድ ሪፖርት', '17. Archive Completeness Report')}</option>
-            <option value="promotions">{t(lang, '04. የማዕረግ እድገት ሪፖርት', '04. Promotions & Ranks Report')}</option>
+            <option value="promotions">{t(lang, '04. የማዕረግ እድገት እና የስራ ክፍል ሪፖርት', '04. Promotions & Work Unit Report')}</option>
+            <option value="rankEfficiency">{t(lang, '04b. የማዕረግ ኢፊሸንሲ (የተሞላለት/ያልተሞላለት በማዕረግ ቅደም ተከተል)', '04b. Rank Efficiency (Filled vs Incomplete, Rank-Ordered)')}</option>
             <option value="audit">{t(lang, '20. የኦዲት ሎግ ሪፖርት', '20. Immutable Audit Log Report')}</option>
           </select>
           <select
@@ -1423,6 +1531,18 @@ export function ReportsModule() {
             <option value="desc">{t(lang, 'በማዕረግ ቅደም ተከተል፡ ከትልቁ ማዕረግ ወደ ታች (ጄነራል → ወታደር)', 'Rank Order: Highest to Lowest (Gen → Pvt)')}</option>
             <option value="asc">{t(lang, 'በማዕረግ ቅደም ተከተል፡ ከትንሹ ማዕረግ ወደ ላይ (ወታደር → ጄነራል)', 'Rank Order: Lowest to Highest (Pvt → Gen)')}</option>
           </select>
+          {selectedReportKey === 'rankEfficiency' && (
+            <select
+              aria-label={t(lang, 'የተሞላለት / ያልተሞላለት ማጣሪያ', 'Efficiency Completion Filter')}
+              value={rankEfficiencyScope}
+              onChange={(e) => setRankEfficiencyScope(e.target.value as 'all' | 'filled' | 'unfilled')}
+              className="mt-2 w-full border border-slate-300 px-3 py-1.5 text-xs bg-white text-slate-800 font-medium"
+            >
+              <option value="all">{t(lang, 'ሁሉም (የተሞላለት እና ያልተሞላለት)', 'All (Filled & Incomplete)')}</option>
+              <option value="filled">{t(lang, 'የተሞላለት ብቻ (Completed Only)', 'Filled Only (All Stay Years Complete)')}</option>
+              <option value="unfilled">{t(lang, 'ያልተሞላለት ብቻ (Incomplete Only)', 'Incomplete Only (Missing Stay Years)')}</option>
+            </select>
+          )}
           {(selectedReportKey === 'recruitQuota' || selectedReportKey === 'recruitGantt') &&
             (state.recruitQuotaPlans ?? []).length > 0 && (
             <>

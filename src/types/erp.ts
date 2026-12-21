@@ -213,6 +213,9 @@ export interface PromotionCase {
   proposedRankEn: string;
   yearsInRank: number;
   appraisalScore: number;
+  cumulativeEfficiencyScore?: number;
+  efficiencyCompletionRatio?: string;
+  efficiencyAllYearsComplete?: boolean;
   actionType: 'Promotion' | 'Demotion';
   stage: 'Proposed' | 'Committee Review' | 'Approved' | 'Rejected';
   committeeNoteAm: string;
@@ -268,6 +271,10 @@ export interface AppraisalRecord {
   memberNameEn: string;
   periodLabel: string;
   score: number;
+  rankCodeAtEval?: string;
+  stayYearNumber?: number;
+  evalCycle?: 'Annual' | 'H1' | 'H2';
+  ethiopianYear?: number;
   directCommanderAm: string;
   directCommanderEn: string;
   seniorCommanderSigned: boolean;
