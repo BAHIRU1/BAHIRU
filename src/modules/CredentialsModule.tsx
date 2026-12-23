@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BadgeCheck,
   Car,
   Check,
   CheckCircle2,
   CreditCard,
   Download,
+  Globe2,
   Pencil,
   Plus,
   RefreshCw,
@@ -15,6 +17,7 @@ import {
   ShieldCheck,
   Trash2,
   Upload,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { useERP } from '../context/ERPContext';
@@ -32,6 +35,7 @@ import {
   buildDrivingLicenseBarcodeValue,
   buildMilitaryIdBarcodeValue,
   encodeCode128B,
+  getBarcodePrefixForCategory,
   verifyCredentialBarcodeChecksum,
 } from '../utils/barcodeGenerator';
 import { formatDualDate } from '../utils/ethiopianCalendar';
@@ -42,26 +46,84 @@ import {
   DEFENSE_TIER_LIST,
   DRIVING_CLASS_CATALOG,
   ID_CATEGORY_LABELS,
+  ID_CATEGORY_THEMES,
   MilitaryDrivingLicenseSheet,
   MilitaryIdCardSheet,
   QrMatrixBarcode,
+  SecurityBadgeSheet,
   credentialStatusLabel,
 } from '../components/CredentialCards';
 import { EthiopianDateInput } from '../components/EthiopianDateInput';
 import { ReportExportToolbar } from '../components/ReportExportToolbar';
 import { ModuleHeader, PortraitAvatar, StatusText } from '../components/UIPrimitives';
 
-type CredentialTab = 'id_cards' | 'driving_licenses' | 'scanner';
+type CredentialTab = 'id_cards' | 'badges' | 'driving_licenses' | 'scanner';
 type CardSideView = 'both' | 'front' | 'back';
 
 const BLOOD_GROUPS: BloodGroup[] = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
 const ID_CATEGORIES: MilitaryIdCardCategory[] = [
   'Active Duty',
   'Command Staff',
+  'Air Force',
+  'Navy',
+  'Commando & Airborne',
+  'Defense Civilian',
+  'Peacekeeping Military',
+  'Peacekeeping Civilian',
   'Reserve',
   'Veteran',
-  'Defense Civilian',
 ];
+
+function makeDefaultSerial(category: MilitaryIdCardCategory, count: number): string {
+  const prefix = getBarcodePrefixForCategory(category);
+  const offset =
+    prefix === 'CIV'
+      ? 201
+      : prefix === 'PKM'
+      ? 301
+      : prefix === 'PKC'
+      ? 401
+      : prefix === 'NV'
+      ? 501
+      : prefix === 'CA'
+      ? 601
+      : prefix === 'AF'
+      ? 151
+      : 104;
+  const seq = String(count + offset).padStart(5, '0');
+  return `ENDF-${prefix}-2019-${seq}`;
+}
+
+function makeDefaultBadgeNumber(cardNumber: string, category: MilitaryIdCardCategory): string {
+  const prefix = getBarcodePrefixForCategory(category);
+  const suffix = cardNumber.replace(/^ENDF-(ID|AF|NV|CA|CIV|PKM|PKC)-?/i, '') || '2019-00101';
+  return `BDG-${prefix}-${suffix.replace(/^(ID|AF|NV|CA|CIV|PKM|PKC)-/i, '')}`;
+}
+
+function makeDefaultAccessZone(category: MilitaryIdCardCategory, missionCode: string): string {
+  if (category === 'Peacekeeping Military') {
+    return `${(missionCode || 'UNISFA').toUpperCase()} · SECTOR HQ & FORCE COMPOUND`;
+  }
+  if (category === 'Peacekeeping Civilian') {
+    return `${(missionCode || 'ATMIS').toUpperCase()} · CIVILIAN MISSION ZONE`;
+  }
+  if (category === 'Air Force') {
+    return 'ZONE A · AIR FORCE BASE HQ';
+  }
+  if (category === 'Navy') {
+    return 'ZONE A · NAVAL COMMAND HQ';
+  }
+  if (category === 'Commando & Airborne') {
+    return 'ZONE S · SPECIAL OPS COMPOUND';
+  }
+  if (category === 'Defense Civilian') {
+    return 'ZONE A · HQ & CIVILIAN STAFF WING';
+  }
+  if (category === 'Command Staff') {
+    return 'ZONE S · ALL COMMAND ACCESS';
+  }
+  return 'ZONE A · MILITARY COMPOUND';
+}
 
 function addYearsIso(baseIso: string, years: number): string {
   const [y, m, d] = baseIso.split('-').map(Number);
@@ -97,13 +159,34 @@ export function CredentialsModule() {
   const [activeTab, setActiveTab] = useState<CredentialTab>('id_cards');
   const [cardSideView, setCardSideView] = useState<CardSideView>('both');
 
-  // ID Card Registry State
+  // ID Card & Badge Registry State
   const [idQuery, setIdQuery] = useState('');
   const [idStatusFilter, setIdStatusFilter] = useState<string>('ALL');
+  const [idCategoryFilter, setIdCategoryFilter] = useState<string>('ALL');
+  const [idPreviewFormat, setIdPreviewFormat] = useState<'card' | 'badge'>('card');
+  const [badgeQuery, setBadgeQuery] = useState('');
+  const [badgeCategoryFilter, setBadgeCategoryFilter] = useState<string>('ALL');
   const [selectedIdCardId, setSelectedIdCardId] = useState<string>(idCards[0]?.id ?? '');
+  const [selectedBadgeCardId, setSelectedBadgeCardId] = useState<string>(
+    idCards.find((c) => c.cardCategory === 'Defense Civilian' || c.cardCategory === 'Peacekeeping Military' || c.cardCategory === 'Peacekeeping Civilian')?.id ??
+      idCards[0]?.id ??
+      ''
+  );
   const [showIdForm, setShowIdForm] = useState(false);
   const [editingIdCard, setEditingIdCard] = useState<MilitaryIdCard | null>(null);
   const [confirmDeleteIdCard, setConfirmDeleteIdCard] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!showIdForm) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setShowIdForm(false);
+        setEditingIdCard(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showIdForm]);
 
   // Driving License Registry State
   const [dlQuery, setDlQuery] = useState('');
@@ -126,18 +209,31 @@ export function CredentialsModule() {
 
   // Card PDF export refs
   const idCardPrintRef = useRef<HTMLDivElement | null>(null);
+  const badgeCardPrintRef = useRef<HTMLDivElement | null>(null);
   const dlCardPrintRef = useRef<HTMLDivElement | null>(null);
   const [isExportingCardPdf, setIsExportingCardPdf] = useState(false);
 
-  // Create/Edit ID Card Form Fields
+  // Create/Edit ID Card & Badge Form Fields
   const defaultMember = state.personnel[0];
   const todayIso = new Date().toISOString().slice(0, 10);
 
+  const [useCustomHolder, setUseCustomHolder] = useState<boolean>(false);
   const [idFormMemberId, setIdFormMemberId] = useState<string>(defaultMember?.id ?? '');
-  const [idFormNumber, setIdFormNumber] = useState<string>(() => {
-    const seq = String(idCards.length + 101).padStart(5, '0');
-    return `ENDF-ID-2019-${seq}`;
-  });
+  const [customMilitaryId, setCustomMilitaryId] = useState<string>('');
+  const [customFullNameAm, setCustomFullNameAm] = useState<string>('');
+  const [customFullNameEn, setCustomFullNameEn] = useState<string>('');
+  const [customRankAm, setCustomRankAm] = useState<string>('');
+  const [customRankEn, setCustomRankEn] = useState<string>('');
+  const [customUnitAm, setCustomUnitAm] = useState<string>('');
+  const [customUnitEn, setCustomUnitEn] = useState<string>('');
+  const [customPositionAm, setCustomPositionAm] = useState<string>('');
+  const [customPositionEn, setCustomPositionEn] = useState<string>('');
+  const [customNationalId, setCustomNationalId] = useState<string>('FAN-');
+  const [customGender, setCustomGender] = useState<'M' | 'F'>('M');
+  const [customBirthDate, setCustomBirthDate] = useState<string>('1990-01-01');
+  const [customClearance, setCustomClearance] = useState<string>('Confidential');
+
+  const [idFormNumber, setIdFormNumber] = useState<string>(() => makeDefaultSerial('Active Duty', idCards.length));
   const [idFormCategory, setIdFormCategory] = useState<MilitaryIdCardCategory>('Active Duty');
   const [idFormBloodGroup, setIdFormBloodGroup] = useState<BloodGroup>('O+');
   const [idFormIssueDate, setIdFormIssueDate] = useState<string>(todayIso);
@@ -145,6 +241,13 @@ export function CredentialsModule() {
   const [idFormEmergencyName, setIdFormEmergencyName] = useState<string>('');
   const [idFormEmergencyPhone, setIdFormEmergencyPhone] = useState<string>('+251-911-');
   const [idFormPhotoUrl, setIdFormPhotoUrl] = useState<string>('');
+  const [idFormMissionCode, setIdFormMissionCode] = useState<string>('');
+  const [idFormMissionNameAm, setIdFormMissionNameAm] = useState<string>('');
+  const [idFormMissionNameEn, setIdFormMissionNameEn] = useState<string>('');
+  const [idFormContingent, setIdFormContingent] = useState<string>('');
+  const [idFormEmployeeGrade, setIdFormEmployeeGrade] = useState<string>('');
+  const [idFormBadgeNumber, setIdFormBadgeNumber] = useState<string>('');
+  const [idFormAccessZone, setIdFormAccessZone] = useState<string>('');
   const idPhotoInputRef = useRef<HTMLInputElement | null>(null);
 
   // Create/Edit Driving License Form Fields (Directive 5.8.5–5.8.7)
@@ -213,14 +316,39 @@ export function CredentialsModule() {
         c.militaryId.toLowerCase().includes(q) ||
         c.fullNameAm.toLowerCase().includes(q) ||
         c.fullNameEn.toLowerCase().includes(q) ||
-        c.unitNameAm.toLowerCase().includes(q);
+        c.unitNameAm.toLowerCase().includes(q) ||
+        (c.missionCode ?? '').toLowerCase().includes(q) ||
+        (c.contingentLabel ?? '').toLowerCase().includes(q) ||
+        (c.badgeNumber ?? '').toLowerCase().includes(q);
       const matchesStatus = idStatusFilter === 'ALL' || c.status === idStatusFilter;
-      return matchesQ && matchesStatus;
+      const matchesCategory = idCategoryFilter === 'ALL' || c.cardCategory === idCategoryFilter;
+      return matchesQ && matchesStatus && matchesCategory;
     });
-  }, [idCards, idQuery, idStatusFilter]);
+  }, [idCards, idQuery, idStatusFilter, idCategoryFilter]);
 
   const selectedIdCard =
     filteredIdCards.find((c) => c.id === selectedIdCardId) ?? filteredIdCards[0] ?? null;
+
+  const filteredBadgeCards = useMemo(() => {
+    const q = badgeQuery.trim().toLowerCase();
+    return idCards.filter((c) => {
+      const matchesQ =
+        !q ||
+        c.cardNumber.toLowerCase().includes(q) ||
+        (c.badgeNumber ?? '').toLowerCase().includes(q) ||
+        c.barcodeValue.toLowerCase().includes(q) ||
+        c.militaryId.toLowerCase().includes(q) ||
+        c.fullNameAm.toLowerCase().includes(q) ||
+        c.fullNameEn.toLowerCase().includes(q) ||
+        (c.missionCode ?? '').toLowerCase().includes(q) ||
+        (c.badgeAccessZone ?? '').toLowerCase().includes(q);
+      const matchesCategory = badgeCategoryFilter === 'ALL' || c.cardCategory === badgeCategoryFilter;
+      return matchesQ && matchesCategory;
+    });
+  }, [idCards, badgeQuery, badgeCategoryFilter]);
+
+  const selectedBadgeCard =
+    filteredBadgeCards.find((c) => c.id === selectedBadgeCardId) ?? filteredBadgeCards[0] ?? null;
 
   const filteredLicenses = useMemo(() => {
     const q = dlQuery.trim().toLowerCase();
@@ -274,25 +402,129 @@ export function CredentialsModule() {
     reader.readAsDataURL(file);
   };
 
-  const openNewIdForm = () => {
+  const openNewIdForm = (presetCategory: MilitaryIdCardCategory = 'Active Duty') => {
     setEditingIdCard(null);
     const m = state.personnel[0];
-    const seq = String(idCards.length + 104).padStart(5, '0');
+    const isCiv =
+      presetCategory === 'Defense Civilian' || presetCategory === 'Peacekeeping Civilian';
+    const isPk =
+      presetCategory === 'Peacekeeping Military' || presetCategory === 'Peacekeeping Civilian';
+    const cardNo = makeDefaultSerial(presetCategory, idCards.length);
+    const defaultMission =
+      presetCategory === 'Peacekeeping Military'
+        ? 'UNISFA'
+        : presetCategory === 'Peacekeeping Civilian'
+        ? 'ATMIS'
+        : '';
+
+    setUseCustomHolder(isCiv);
     setIdFormMemberId(m?.id ?? '');
-    setIdFormNumber(`ENDF-ID-2019-${seq}`);
-    setIdFormCategory('Active Duty');
+    setCustomMilitaryId(
+      presetCategory === 'Defense Civilian'
+        ? `CIV-${String(20420 + idCards.length)}`
+        : presetCategory === 'Peacekeeping Civilian'
+        ? `PKC-${String(40130 + idCards.length)}`
+        : m?.militaryId ?? ''
+    );
+    setCustomFullNameAm('');
+    setCustomFullNameEn('');
+    setCustomRankAm(
+      presetCategory === 'Defense Civilian'
+        ? 'ሲቪል ቋሚ ሰራተኛ'
+        : presetCategory === 'Peacekeeping Civilian'
+        ? 'የሰላም ማስከበር ሲቪል ባለሙያ'
+        : ''
+    );
+    setCustomRankEn(
+      presetCategory === 'Defense Civilian'
+        ? 'Permanent Civilian'
+        : presetCategory === 'Peacekeeping Civilian'
+        ? 'PK Civilian Specialist'
+        : ''
+    );
+    setCustomUnitAm(
+      presetCategory === 'Defense Civilian'
+        ? 'የመከላከያ ሲቪል አስተዳደር እና ሎጂስቲክስ'
+        : presetCategory === 'Peacekeeping Civilian'
+        ? 'የሰላም ማስከበር ማዕከል (ሲቪል)'
+        : ''
+    );
+    setCustomUnitEn(
+      presetCategory === 'Defense Civilian'
+        ? 'Defense Civilian Admin & Logistics'
+        : presetCategory === 'Peacekeeping Civilian'
+        ? 'Peacekeeping Center (Civilian)'
+        : ''
+    );
+    setCustomPositionAm('');
+    setCustomPositionEn('');
+    setCustomNationalId('FAN-');
+    setCustomGender('M');
+    setCustomBirthDate('1990-01-01');
+    setCustomClearance(isPk ? 'Secret' : 'Confidential');
+
+    setIdFormCategory(presetCategory);
+    setIdFormNumber(cardNo);
     setIdFormBloodGroup('O+');
     setIdFormIssueDate(todayIso);
-    setIdFormExpiryDate(addYearsIso(todayIso, 5));
+    setIdFormExpiryDate(addYearsIso(todayIso, isPk ? 2 : 5));
     setIdFormEmergencyName('');
-    setIdFormEmergencyPhone(m?.phone ?? '+251-911-');
-    setIdFormPhotoUrl(m?.photoUrl ?? '');
+    setIdFormEmergencyPhone(isCiv ? '+251-911-' : m?.phone ?? '+251-911-');
+    setIdFormPhotoUrl(isCiv ? '' : m?.photoUrl ?? '');
+    setIdFormMissionCode(defaultMission);
+    setIdFormMissionNameAm(
+      presetCategory === 'Peacekeeping Military'
+        ? 'የተ.መ.ድ የሰላም ማስከበር ተልዕኮ (አቢዬ / UNISFA)'
+        : presetCategory === 'Peacekeeping Civilian'
+        ? 'የአፍሪካ ህብረት የሰላም ማስከበር ተልዕኮ (ATMIS)'
+        : ''
+    );
+    setIdFormMissionNameEn(
+      presetCategory === 'Peacekeeping Military'
+        ? 'UN Interim Security Force for Abyei (UNISFA)'
+        : presetCategory === 'Peacekeeping Civilian'
+        ? 'AU Transition Mission in Somalia (ATMIS)'
+        : ''
+    );
+    setIdFormContingent(
+      presetCategory === 'Peacekeeping Military'
+        ? 'ETH-BATT-18'
+        : presetCategory === 'Peacekeeping Civilian'
+        ? 'ETH-CIV-10'
+        : ''
+    );
+    setIdFormEmployeeGrade(presetCategory === 'Defense Civilian' ? 'Grade XII' : '');
+    setIdFormBadgeNumber(makeDefaultBadgeNumber(cardNo, presetCategory));
+    setIdFormAccessZone(makeDefaultAccessZone(presetCategory, defaultMission));
+    // Also bring an existing card of the same category into focus behind the modal
+    const matchingExisting = idCards.find((c) => c.cardCategory === presetCategory);
+    if (matchingExisting) {
+      setSelectedIdCardId(matchingExisting.id);
+      setSelectedBadgeCardId(matchingExisting.id);
+    }
     setShowIdForm(true);
   };
 
   const openEditIdForm = (card: MilitaryIdCard) => {
     setEditingIdCard(card);
-    setIdFormMemberId(card.personnelId);
+    const linked = state.personnel.find((p) => p.id === card.personnelId);
+    const shouldCustom = !linked;
+    setUseCustomHolder(shouldCustom);
+    setIdFormMemberId(linked?.id ?? state.personnel[0]?.id ?? '');
+    setCustomMilitaryId(card.militaryId);
+    setCustomFullNameAm(card.fullNameAm);
+    setCustomFullNameEn(card.fullNameEn);
+    setCustomRankAm(card.rankAm);
+    setCustomRankEn(card.rankEn);
+    setCustomUnitAm(card.unitNameAm);
+    setCustomUnitEn(card.unitNameEn);
+    setCustomPositionAm(card.positionAm);
+    setCustomPositionEn(card.positionEn);
+    setCustomNationalId(card.nationalId);
+    setCustomGender(card.gender);
+    setCustomBirthDate(card.birthDate);
+    setCustomClearance(card.clearanceLevel);
+
     setIdFormNumber(card.cardNumber);
     setIdFormCategory(card.cardCategory);
     setIdFormBloodGroup(card.bloodGroup);
@@ -301,85 +533,120 @@ export function CredentialsModule() {
     setIdFormEmergencyName(card.emergencyContactName);
     setIdFormEmergencyPhone(card.emergencyContactPhone);
     setIdFormPhotoUrl(card.photoUrl);
+    setIdFormMissionCode(card.missionCode ?? '');
+    setIdFormMissionNameAm(card.missionNameAm ?? '');
+    setIdFormMissionNameEn(card.missionNameEn ?? '');
+    setIdFormContingent(card.contingentLabel ?? '');
+    setIdFormEmployeeGrade(card.employeeGrade ?? '');
+    setIdFormBadgeNumber(card.badgeNumber ?? makeDefaultBadgeNumber(card.cardNumber, card.cardCategory));
+    setIdFormAccessZone(card.badgeAccessZone ?? makeDefaultAccessZone(card.cardCategory, card.missionCode ?? ''));
     setShowIdForm(true);
   };
 
   const handleSaveIdCard = (e: React.FormEvent) => {
     e.preventDefault();
-    const member = state.personnel.find((p) => p.id === idFormMemberId);
-    if (!member) {
-      showToast(t(lang, 'እባክዎ አባል ይምረጡ', 'Please select a service member'));
+    const member = !useCustomHolder ? state.personnel.find((p) => p.id === idFormMemberId) : undefined;
+    if (!useCustomHolder && !member) {
+      showToast(t(lang, 'እባክዎ አባል ይምረጡ ወይም በእጅ መመዝገቢያ ይጠቀሙ', 'Please select a service member or enter holder details manually'));
       return;
     }
+    if (useCustomHolder && (!customFullNameAm.trim() || !customMilitaryId.trim())) {
+      showToast(t(lang, 'እባክዎ ሙሉ ስም እና መለያ ቁጥር ያስገቡ', 'Please enter full name and employee/service ID'));
+      return;
+    }
+
+    const holderMilitaryId = useCustomHolder ? customMilitaryId.trim() : member!.militaryId;
+    const holderPersonnelId = useCustomHolder
+      ? editingIdCard?.personnelId || `ext-${Date.now()}`
+      : member!.id;
+    const barcodePrefix = getBarcodePrefixForCategory(idFormCategory);
     const barcodeValue = buildMilitaryIdBarcodeValue(
-      member.militaryId,
+      holderMilitaryId,
       idFormNumber.trim(),
-      idFormExpiryDate
+      idFormExpiryDate,
+      barcodePrefix
     );
+    const isPk =
+      idFormCategory === 'Peacekeeping Military' || idFormCategory === 'Peacekeeping Civilian';
+    const isCiv =
+      idFormCategory === 'Defense Civilian' || idFormCategory === 'Peacekeeping Civilian';
+
+    const payload = {
+      cardNumber: idFormNumber.trim(),
+      barcodeValue,
+      personnelId: holderPersonnelId,
+      militaryId: holderMilitaryId,
+      fullNameAm: useCustomHolder ? customFullNameAm.trim() : member!.fullNameAm,
+      fullNameEn: useCustomHolder ? (customFullNameEn.trim() || customFullNameAm.trim()) : member!.fullNameEn,
+      rankAm: useCustomHolder
+        ? customRankAm.trim() || (isCiv ? 'ሲቪል ሰራተኛ' : 'ወታደራዊ አባል')
+        : member!.rankAm,
+      rankEn: useCustomHolder
+        ? customRankEn.trim() || (isCiv ? 'Civilian Staff' : 'Service Member')
+        : member!.rankEn,
+      rankCode: useCustomHolder ? (isCiv ? 'CIV' : 'PKM') : member!.rankCode,
+      photoUrl: idFormPhotoUrl || member?.photoUrl || '',
+      gender: useCustomHolder ? customGender : member!.gender,
+      birthDate: useCustomHolder ? customBirthDate : member!.birthDate,
+      nationalId: useCustomHolder ? (customNationalId.trim() || 'FAN-PENDING') : member!.nationalId,
+      unitNameAm: useCustomHolder
+        ? customUnitAm.trim() || (isPk ? 'የሰላም ማስከበር ማዕከል' : 'የመከላከያ ሲቪል አስተዳደር')
+        : member!.unitNameAm,
+      unitNameEn: useCustomHolder
+        ? customUnitEn.trim() || (isPk ? 'Peacekeeping Center' : 'Defense Civilian Admin')
+        : member!.unitNameEn,
+      commandAm: useCustomHolder
+        ? isPk
+          ? 'የሰላም ማስከበር እና ዓለም አቀፍ ተልዕኮ መምሪያ'
+          : 'የመከላከያ ሲቪል ሰው ሃብት ዳይሬክቶሬት'
+        : member!.commandAm,
+      commandEn: useCustomHolder
+        ? isPk
+          ? 'Peacekeeping & Intl. Missions Directorate'
+          : 'Defense Civilian HR Directorate'
+        : member!.commandEn,
+      positionAm: useCustomHolder ? (customPositionAm.trim() || customRankAm.trim() || 'ባለሙያ') : member!.positionAm,
+      positionEn: useCustomHolder ? (customPositionEn.trim() || customRankEn.trim() || 'Specialist') : member!.positionEn,
+      clearanceLevel: useCustomHolder ? (customClearance as MilitaryIdCard['clearanceLevel']) : member!.clearanceLevel,
+      bloodGroup: idFormBloodGroup,
+      cardCategory: idFormCategory,
+      issueDate: idFormIssueDate,
+      expiryDate: idFormExpiryDate,
+      emergencyContactName: idFormEmergencyName.trim() || t(lang, 'የቤተሰብ ተጠሪ', 'Next of Kin'),
+      emergencyContactPhone: idFormEmergencyPhone.trim() || member?.phone || '+251-911-000000',
+      missionCode: isPk ? idFormMissionCode.trim() || 'UNISFA' : undefined,
+      missionNameAm: isPk ? idFormMissionNameAm.trim() || undefined : undefined,
+      missionNameEn: isPk ? idFormMissionNameEn.trim() || undefined : undefined,
+      contingentLabel: isPk ? idFormContingent.trim() || undefined : undefined,
+      employeeGrade: isCiv ? idFormEmployeeGrade.trim() || undefined : undefined,
+      badgeNumber:
+        idFormBadgeNumber.trim() || makeDefaultBadgeNumber(idFormNumber.trim(), idFormCategory),
+      badgeAccessZone:
+        idFormAccessZone.trim() || makeDefaultAccessZone(idFormCategory, idFormMissionCode),
+    };
 
     if (editingIdCard) {
-      updateIdCard(editingIdCard.id, {
-        cardNumber: idFormNumber.trim(),
-        barcodeValue,
-        personnelId: member.id,
-        militaryId: member.militaryId,
-        fullNameAm: member.fullNameAm,
-        fullNameEn: member.fullNameEn,
-        rankAm: member.rankAm,
-        rankEn: member.rankEn,
-        rankCode: member.rankCode,
-        photoUrl: idFormPhotoUrl || member.photoUrl,
-        gender: member.gender,
-        birthDate: member.birthDate,
-        nationalId: member.nationalId,
-        unitNameAm: member.unitNameAm,
-        unitNameEn: member.unitNameEn,
-        commandAm: member.commandAm,
-        commandEn: member.commandEn,
-        positionAm: member.positionAm,
-        positionEn: member.positionEn,
-        clearanceLevel: member.clearanceLevel,
-        bloodGroup: idFormBloodGroup,
-        cardCategory: idFormCategory,
-        issueDate: idFormIssueDate,
-        expiryDate: idFormExpiryDate,
-        emergencyContactName: idFormEmergencyName.trim() || t(lang, 'የቤተሰብ ተጠሪ', 'Next of Kin'),
-        emergencyContactPhone: idFormEmergencyPhone.trim() || member.phone,
-      });
+      updateIdCard(editingIdCard.id, payload);
       setSelectedIdCardId(editingIdCard.id);
+      setSelectedBadgeCardId(editingIdCard.id);
     } else {
       const createdId = issueIdCard({
-        cardNumber: idFormNumber.trim(),
-        barcodeValue,
-        personnelId: member.id,
-        militaryId: member.militaryId,
-        fullNameAm: member.fullNameAm,
-        fullNameEn: member.fullNameEn,
-        rankAm: member.rankAm,
-        rankEn: member.rankEn,
-        rankCode: member.rankCode,
-        photoUrl: idFormPhotoUrl || member.photoUrl,
-        gender: member.gender,
-        birthDate: member.birthDate,
-        nationalId: member.nationalId,
-        unitNameAm: member.unitNameAm,
-        unitNameEn: member.unitNameEn,
-        commandAm: member.commandAm,
-        commandEn: member.commandEn,
-        positionAm: member.positionAm,
-        positionEn: member.positionEn,
-        clearanceLevel: member.clearanceLevel,
-        bloodGroup: idFormBloodGroup,
-        cardCategory: idFormCategory,
-        issueDate: idFormIssueDate,
-        expiryDate: idFormExpiryDate,
-        emergencyContactName: idFormEmergencyName.trim() || t(lang, 'የቤተሰብ ተጠሪ', 'Next of Kin'),
-        emergencyContactPhone: idFormEmergencyPhone.trim() || member.phone,
-        issuingAuthorityAm: 'የመከላከያ የሰው ሃብት ዋና መምሪያ',
-        issuingAuthorityEn: 'Defense HR General Directorate',
+        ...payload,
+        issuingAuthorityAm: isPk
+          ? 'የኢፌዴሪ መከላከያ የሰላም ማስከበር ማዕከል'
+          : 'የመከላከያ የሰው ሃብት ዋና መምሪያ',
+        issuingAuthorityEn: isPk
+          ? 'ENDF Peacekeeping Support Center'
+          : 'Defense HR General Directorate',
         status: 'Active',
       });
+      setIdQuery('');
+      setIdStatusFilter('ALL');
+      setIdCategoryFilter('ALL');
+      setBadgeQuery('');
+      setBadgeCategoryFilter('ALL');
       setSelectedIdCardId(createdId);
+      setSelectedBadgeCardId(createdId);
     }
     setEditingIdCard(null);
     setShowIdForm(false);
@@ -581,28 +848,32 @@ export function CredentialsModule() {
 
   // Registry export reports
   const idRegistryReport = {
-    filePrefix: 'ENDF-Military-ID-Registry',
-    titleAm: 'የመከላከያ መታወቂያ ካርዶች ዋና መዝገብ',
-    titleEn: 'Defense Military ID Card Registry Report',
+    filePrefix: 'ENDF-Military-ID-And-Badge-Registry',
+    titleAm: 'የመከላከያ መታወቂያ፣ ሲቪል ቋሚ፣ የሰላም ማስከበር እና የደረት ባጅ መዝገብ',
+    titleEn: 'Defense ID, Civilian Staff, Peacekeeping & Security Badge Registry Report',
     headers: [
       t(lang, 'የካርድ ቁጥር', 'Card No.'),
+      t(lang, 'የባጅ ቁጥር', 'Badge No.'),
+      t(lang, 'ምድብ', 'Category'),
+      t(lang, 'ተልዕኮ / ቀጣና', 'Mission / Access Zone'),
       t(lang, 'ባር ኮድ', 'Barcode'),
-      t(lang, 'ወታደራዊ ቁጥር', 'Mil. ID'),
-      t(lang, 'ማዕረግ እና ሙሉ ስም', 'Rank & Name'),
+      t(lang, 'መለያ ቁጥር', 'ID No.'),
+      t(lang, 'ማዕረግ / ሚና እና ሙሉ ስም', 'Rank / Role & Name'),
       t(lang, 'ዕዝ / ክፍል', 'Unit'),
       t(lang, 'የደም አይነት', 'Blood'),
-      t(lang, 'የተሰጠበት ቀን', 'Issued'),
       t(lang, 'የሚያበቃበት ቀን', 'Expires'),
       t(lang, 'ሁኔታ', 'Status'),
     ],
     rows: filteredIdCards.map((c) => [
       c.cardNumber,
+      c.badgeNumber || '-',
+      lang === 'am' ? ID_CATEGORY_LABELS[c.cardCategory].am : ID_CATEGORY_LABELS[c.cardCategory].en,
+      [c.missionCode, c.contingentLabel, c.badgeAccessZone].filter(Boolean).join(' · ') || '-',
       c.barcodeValue,
       c.militaryId,
       `${lang === 'am' ? c.rankAm : c.rankEn} ${lang === 'am' ? c.fullNameAm : c.fullNameEn}`,
       lang === 'am' ? c.unitNameAm : c.unitNameEn,
       c.bloodGroup,
-      formatDualDate(c.issueDate, lang),
       formatDualDate(c.expiryDate, lang),
       credentialStatusLabel(c.status, lang),
     ]),
@@ -672,14 +943,586 @@ export function CredentialsModule() {
     };
   }, [scanInput, idCards, drivingLicenses, state.personnel, todayIso]);
 
+  const isFormPk =
+    idFormCategory === 'Peacekeeping Military' || idFormCategory === 'Peacekeeping Civilian';
+  const isFormCiv =
+    idFormCategory === 'Defense Civilian' || idFormCategory === 'Peacekeeping Civilian';
+
+  const activeFormTheme = ID_CATEGORY_THEMES[idFormCategory] ?? ID_CATEGORY_THEMES['Active Duty'];
+
+  const idBadgeFormElement = showIdForm ? (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t(lang, 'መታወቂያ እና የደረት ባጅ ማውጫ ቅጽ', 'ID Card & Security Badge Form')}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          setShowIdForm(false);
+          setEditingIdCard(null);
+        }
+      }}
+      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-start sm:items-center justify-center p-3 sm:p-5 overflow-y-auto"
+    >
+      <form
+        onSubmit={handleSaveIdCard}
+        className="w-full max-w-4xl bg-white border border-slate-300 shadow-2xl overflow-hidden my-auto"
+      >
+        <div
+          className="px-5 py-3.5 text-white flex flex-wrap items-center justify-between gap-3"
+          style={{ backgroundColor: activeFormTheme.headerHex }}
+        >
+          <div>
+            <h2 className="text-sm sm:text-base font-semibold text-white">
+              {editingIdCard
+                ? t(lang, 'የመታወቂያ እና የደረት ባጅ መረጃ ማስተካከያ', 'Edit Defense ID Card & Security Badge')
+                : `${t(lang, 'አዲስ ማውጫ', 'Issue New')} · ${
+                    lang === 'am'
+                      ? ID_CATEGORY_LABELS[idFormCategory].am
+                      : ID_CATEGORY_LABELS[idFormCategory].en
+                  }`}
+            </h2>
+            <p className="text-[11px] text-white/85 mt-0.5">
+              {t(
+                lang,
+                'መታወቂያ ካርዱ እና የደረት ባጁ ከQR እና Code 128B ባር ኮድ ጋር በአንድ ጊዜ ይፈጠራሉ።',
+                'Issues both the CR-80 ID card and wearable vertical lanyard badge with scannable ISO Code 128B & QR barcodes.'
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setShowIdForm(false);
+              setEditingIdCard(null);
+            }}
+            aria-label={t(lang, 'ዝጋ', 'Close')}
+            className="p-1.5 bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Fast Category Switcher Inside Modal */}
+        {!editingIdCard && (
+          <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-1.5 text-[11px]">
+            {(
+              [
+                'Active Duty',
+                'Air Force',
+                'Navy',
+                'Commando & Airborne',
+                'Defense Civilian',
+                'Peacekeeping Military',
+                'Peacekeeping Civilian',
+              ] as MilitaryIdCardCategory[]
+            ).map((cat) => {
+              const isActive = idFormCategory === cat;
+              const cTheme = ID_CATEGORY_THEMES[cat];
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => openNewIdForm(cat)}
+                  className={`px-2.5 py-1 border font-medium cursor-pointer transition-colors ${
+                    isActive
+                      ? 'text-white border-transparent'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                  }`}
+                  style={isActive ? { backgroundColor: cTheme.headerHex } : undefined}
+                >
+                  {lang === 'am' ? ID_CATEGORY_LABELS[cat].am : ID_CATEGORY_LABELS[cat].en}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="p-5 space-y-5 max-h-[75vh] overflow-y-auto">
+
+      {/* Category & Holder Source Selector */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        <label className="space-y-1 block">
+          <span className="font-medium text-slate-700">
+            {t(lang, 'የካርድ / ባጅ ምድብ', 'Credential Category')} *
+          </span>
+          <select
+            value={idFormCategory}
+            onChange={(e) => {
+              const nextCat = e.target.value as MilitaryIdCardCategory;
+              setIdFormCategory(nextCat);
+              if (!editingIdCard) {
+                const nextNo = makeDefaultSerial(nextCat, idCards.length);
+                setIdFormNumber(nextNo);
+                setIdFormBadgeNumber(makeDefaultBadgeNumber(nextNo, nextCat));
+                const nextMission =
+                  nextCat === 'Peacekeeping Military'
+                    ? 'UNISFA'
+                    : nextCat === 'Peacekeeping Civilian'
+                    ? 'ATMIS'
+                    : '';
+                setIdFormMissionCode(nextMission);
+                setIdFormAccessZone(makeDefaultAccessZone(nextCat, nextMission));
+                if (nextCat === 'Defense Civilian' || nextCat === 'Peacekeeping Civilian') {
+                  setUseCustomHolder(true);
+                  if (!customRankAm) {
+                    setCustomRankAm(
+                      nextCat === 'Defense Civilian' ? 'ሲቪል ቋሚ ሰራተኛ' : 'የሰላም ማስከበር ሲቪል ባለሙያ'
+                    );
+                    setCustomRankEn(
+                      nextCat === 'Defense Civilian' ? 'Permanent Civilian' : 'PK Civilian Specialist'
+                    );
+                  }
+                }
+              }
+            }}
+            className="w-full border border-slate-300 px-3 py-2 bg-white text-slate-900 font-medium"
+          >
+            {ID_CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {lang === 'am' ? ID_CATEGORY_LABELS[cat].am : ID_CATEGORY_LABELS[cat].en}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="md:col-span-2 flex flex-wrap items-end gap-2">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 w-fit">
+            <button
+              type="button"
+              onClick={() => setUseCustomHolder(false)}
+              className={`px-3 py-1.5 text-xs font-medium ${
+                !useCustomHolder ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+              }`}
+            >
+              {t(lang, 'ከሰራዊት መዝገብ ምረጥ', 'Select from Roster')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setUseCustomHolder(true)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium ${
+                useCustomHolder ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+              }`}
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              <span>{t(lang, 'ሲቪል / ውጪ ሰራተኛ በእጅ አስገባ', 'Manual Civilian / External Entry')}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Holder Fields */}
+      {!useCustomHolder ? (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          <label className="space-y-1 block md:col-span-2">
+            <span className="font-medium text-slate-700">
+              {t(lang, 'የሰራዊት አባል ምረጥ', 'Select Service Member')} *
+            </span>
+            <select
+              value={idFormMemberId}
+              onChange={(e) => {
+                const mId = e.target.value;
+                setIdFormMemberId(mId);
+                const m = state.personnel.find((p) => p.id === mId);
+                if (m) {
+                  setIdFormPhotoUrl(m.photoUrl);
+                  setIdFormEmergencyPhone(m.phone || '+251-911-');
+                }
+              }}
+              className="w-full border border-slate-300 px-3 py-2 bg-white text-slate-900"
+              required
+            >
+              {state.personnel.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.militaryId} · {lang === 'am' ? p.rankAm : p.rankEn} —{' '}
+                  {lang === 'am' ? p.fullNameAm : p.fullNameEn}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 block">
+            <span className="font-medium text-slate-700">
+              {t(lang, 'የደም አይነት (Blood Group)', 'Blood Group')}
+            </span>
+            <select
+              value={idFormBloodGroup}
+              onChange={(e) => setIdFormBloodGroup(e.target.value as BloodGroup)}
+              className="w-full border border-slate-300 px-3 py-2 bg-white font-mono text-slate-900"
+            >
+              {BLOOD_GROUPS.map((bg) => (
+                <option key={bg} value={bg}>
+                  {bg}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs border border-slate-200 bg-slate-50/60 p-4">
+          <label className="space-y-1 block">
+            <span className="font-medium text-slate-700">
+              {isFormCiv ? t(lang, 'የሰራተኛ መለያ ቁጥር', 'Employee ID') : t(lang, 'ወታደራዊ ቁጥር', 'Service ID')} *
+            </span>
+            <input
+              value={customMilitaryId}
+              onChange={(e) => setCustomMilitaryId(e.target.value)}
+              placeholder="CIV-20420"
+              className="w-full border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-slate-900"
+              required
+            />
+          </label>
+          <label className="space-y-1 block">
+            <span className="font-medium text-slate-700">{t(lang, 'ሙሉ ስም (አማርኛ)', 'Full Name (Amharic)')} *</span>
+            <input
+              value={customFullNameAm}
+              onChange={(e) => setCustomFullNameAm(e.target.value)}
+              placeholder="አቶ/ወ/ሮ ..."
+              className="w-full border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+              required
+            />
+          </label>
+          <label className="space-y-1 block">
+            <span className="font-medium text-slate-700">{t(lang, 'ሙሉ ስም (English)', 'Full Name (English)')}</span>
+            <input
+              value={customFullNameEn}
+              onChange={(e) => setCustomFullNameEn(e.target.value)}
+              placeholder="Full Name in English"
+              className="w-full border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+            />
+          </label>
+          <label className="space-y-1 block">
+            <span className="font-medium text-slate-700">{t(lang, 'የደም አይነት', 'Blood Group')}</span>
+            <select
+              value={idFormBloodGroup}
+              onChange={(e) => setIdFormBloodGroup(e.target.value as BloodGroup)}
+              className="w-full border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-slate-900"
+            >
+              {BLOOD_GROUPS.map((bg) => (
+                <option key={bg} value={bg}>
+                  {bg}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 block">
+            <span className="font-medium text-slate-700">{t(lang, 'ማዕረግ / ሚና (አማርኛ)', 'Rank / Role (Am)')}</span>
+            <input
+              value={customRankAm}
+              onChange={(e) => setCustomRankAm(e.target.value)}
+              placeholder={isFormCiv ? 'ሲቪል ቋሚ ሰራተኛ' : 'ሻለቃ / ካፒቴን'}
+              className="w-full border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+            />
+          </label>
+          <label className="space-y-1 block">
+            <span className="font-medium text-slate-700">{t(lang, 'ማዕረግ / ሚና (English)', 'Rank / Role (En)')}</span>
+            <input
+              value={customRankEn}
+              onChange={(e) => setCustomRankEn(e.target.value)}
+              placeholder={isFormCiv ? 'Permanent Civilian' : 'Major / Captain'}
+              className="w-full border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+            />
+          </label>
+          <label className="space-y-1 block">
+            <span className="font-medium text-slate-700">{t(lang, 'የስራ ክፍል (አማርኛ)', 'Department / Unit (Am)')}</span>
+            <input
+              value={customUnitAm}
+              onChange={(e) => setCustomUnitAm(e.target.value)}
+              className="w-full border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+            />
+          </label>
+          <label className="space-y-1 block">
+            <span className="font-medium text-slate-700">{t(lang, 'የስራ ክፍል (English)', 'Department / Unit (En)')}</span>
+            <input
+              value={customUnitEn}
+              onChange={(e) => setCustomUnitEn(e.target.value)}
+              className="w-full border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+            />
+          </label>
+          <label className="space-y-1 block">
+            <span className="font-medium text-slate-700">{t(lang, 'የስራ መደብ (አማርኛ)', 'Job Position (Am)')}</span>
+            <input
+              value={customPositionAm}
+              onChange={(e) => setCustomPositionAm(e.target.value)}
+              placeholder="ለምሳሌ፡ የአይቲ ባለሙያ"
+              className="w-full border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+            />
+          </label>
+          <label className="space-y-1 block">
+            <span className="font-medium text-slate-700">{t(lang, 'የስራ መደብ (English)', 'Job Position (En)')}</span>
+            <input
+              value={customPositionEn}
+              onChange={(e) => setCustomPositionEn(e.target.value)}
+              placeholder="e.g. Senior IT Specialist"
+              className="w-full border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+            />
+          </label>
+          <label className="space-y-1 block">
+            <span className="font-medium text-slate-700">{t(lang, 'ብሔራዊ መታወቂያ (FAN)', 'National ID (FAN)')}</span>
+            <input
+              value={customNationalId}
+              onChange={(e) => setCustomNationalId(e.target.value)}
+              className="w-full border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-slate-900"
+            />
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="space-y-1 block">
+              <span className="font-medium text-slate-700">{t(lang, 'ጾታ', 'Sex')}</span>
+              <select
+                value={customGender}
+                onChange={(e) => setCustomGender(e.target.value as 'M' | 'F')}
+                className="w-full border border-slate-300 bg-white px-2 py-1.5 text-slate-900"
+              >
+                <option value="M">{t(lang, 'ወንድ', 'M')}</option>
+                <option value="F">{t(lang, 'ሴት', 'F')}</option>
+              </select>
+            </label>
+            <label className="space-y-1 block">
+              <span className="font-medium text-slate-700">{t(lang, 'ደረጃ', 'Clearance')}</span>
+              <select
+                value={customClearance}
+                onChange={(e) => setCustomClearance(e.target.value)}
+                className="w-full border border-slate-300 bg-white px-2 py-1.5 text-slate-900"
+              >
+                <option value="Unclassified">Unclassified</option>
+                <option value="Confidential">Confidential</option>
+                <option value="Secret">Secret</option>
+                <option value="Top Secret">Top Secret</option>
+              </select>
+            </label>
+          </div>
+          <label className="space-y-1 block md:col-span-2">
+            <span className="font-medium text-slate-700">{t(lang, 'የትውልድ ቀን', 'Date of Birth')}</span>
+            <EthiopianDateInput
+              valueIso={customBirthDate}
+              onChangeIso={setCustomBirthDate}
+              lang={lang}
+            />
+          </label>
+        </div>
+      )}
+
+      {/* Card, Badge & Conditional Mission/Civilian Grade Metadata */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        <label className="space-y-1 block">
+          <span className="font-medium text-slate-700">
+            {t(lang, 'የካርድ መለያ ቁጥር', 'Card Serial Number')} *
+          </span>
+          <input
+            value={idFormNumber}
+            onChange={(e) => setIdFormNumber(e.target.value)}
+            className="w-full border border-slate-300 px-3 py-2 font-mono text-slate-900"
+            required
+          />
+        </label>
+
+        <label className="space-y-1 block">
+          <span className="font-medium text-slate-700">
+            {t(lang, 'የደረት ባጅ ቁጥር (Badge No.)', 'Security Badge Number')}
+          </span>
+          <input
+            value={idFormBadgeNumber}
+            onChange={(e) => setIdFormBadgeNumber(e.target.value)}
+            placeholder="BDG-CIV-2019-201"
+            className="w-full border border-slate-300 px-3 py-2 font-mono text-slate-900"
+          />
+        </label>
+
+        <label className="space-y-1 block">
+          <span className="font-medium text-slate-700">
+            {t(lang, 'የመግቢያ ቀጣና (Access Zone)', 'Badge Access Zone')}
+          </span>
+          <input
+            value={idFormAccessZone}
+            onChange={(e) => setIdFormAccessZone(e.target.value)}
+            placeholder="ZONE A · HQ & STAFF WING"
+            className="w-full border border-slate-300 px-3 py-2 font-mono text-slate-900"
+          />
+        </label>
+
+        {isFormCiv && (
+          <label className="space-y-1 block">
+            <span className="font-medium text-slate-700">
+              {t(lang, 'የሲቪል የስራ ደረጃ (Civilian Grade)', 'Civilian Employee Grade')}
+            </span>
+            <input
+              value={idFormEmployeeGrade}
+              onChange={(e) => setIdFormEmployeeGrade(e.target.value)}
+              placeholder="Grade XII / XIV"
+              className="w-full border border-slate-300 px-3 py-2 font-mono text-slate-900"
+            />
+          </label>
+        )}
+
+        {isFormPk && (
+          <>
+            <label className="space-y-1 block">
+              <span className="font-medium text-sky-900">
+                {t(lang, 'የተልዕኮ ኮድ (Mission Code)', 'Mission Code')}
+              </span>
+              <input
+                value={idFormMissionCode}
+                onChange={(e) => setIdFormMissionCode(e.target.value)}
+                placeholder="UNISFA / ATMIS / UNMISS"
+                className="w-full border border-sky-300 bg-sky-50/40 px-3 py-2 font-mono text-slate-900"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="font-medium text-sky-900">
+                {t(lang, 'ኮንቲንጀንት / ቡድን (Contingent)', 'Contingent / Unit')}
+              </span>
+              <input
+                value={idFormContingent}
+                onChange={(e) => setIdFormContingent(e.target.value)}
+                placeholder="ETH-BATT-17 / ETH-CIV-09"
+                className="w-full border border-sky-300 bg-sky-50/40 px-3 py-2 font-mono text-slate-900"
+              />
+            </label>
+            <label className="space-y-1 block md:col-span-2">
+              <span className="font-medium text-sky-900">
+                {t(lang, 'የተልዕኮ ስም (አማርኛ)', 'Mission Name (Amharic)')}
+              </span>
+              <input
+                value={idFormMissionNameAm}
+                onChange={(e) => setIdFormMissionNameAm(e.target.value)}
+                placeholder="የተ.መ.ድ የሰላም ማስከበር ተልዕኮ"
+                className="w-full border border-sky-300 bg-sky-50/40 px-3 py-2 text-slate-900"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="font-medium text-sky-900">
+                {t(lang, 'የተልዕኮ ስም (English)', 'Mission Name (English)')}
+              </span>
+              <input
+                value={idFormMissionNameEn}
+                onChange={(e) => setIdFormMissionNameEn(e.target.value)}
+                placeholder="UN Interim Security Force for Abyei"
+                className="w-full border border-sky-300 bg-sky-50/40 px-3 py-2 text-slate-900"
+              />
+            </label>
+          </>
+        )}
+
+        <div className="space-y-1">
+          <span className="font-medium text-slate-700 block">
+            {t(lang, 'የአባሉ / ሰራተኛው ፎቶ', 'ID & Badge Portrait Photo')}
+          </span>
+          <div className="flex items-center gap-2">
+            <PortraitAvatar src={idFormPhotoUrl} alt="Portrait Preview" size="sm" />
+            <input
+              ref={idPhotoInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => handlePhotoUpload(e, setIdFormPhotoUrl)}
+            />
+            <button
+              type="button"
+              onClick={() => idPhotoInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-800"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>{t(lang, 'ፎቶ ቀይር / ጫን', 'Upload Photo')}</span>
+            </button>
+          </div>
+        </div>
+
+        <label className="space-y-1 block">
+          <span className="font-medium text-slate-700">
+            {t(lang, 'የአደጋ ጊዜ ተጠሪ ስም', 'Emergency Contact Name')}
+          </span>
+          <input
+            value={idFormEmergencyName}
+            onChange={(e) => setIdFormEmergencyName(e.target.value)}
+            placeholder={t(lang, 'ለምሳሌ፡ ወ/ሮ ትግስት አበበ', 'e.g. Tigist Abebe')}
+            className="w-full border border-slate-300 px-3 py-2 text-slate-900"
+          />
+        </label>
+
+        <label className="space-y-1 block">
+          <span className="font-medium text-slate-700">
+            {t(lang, 'የአደጋ ጊዜ ስልክ', 'Emergency Phone')}
+          </span>
+          <input
+            value={idFormEmergencyPhone}
+            onChange={(e) => setIdFormEmergencyPhone(e.target.value)}
+            className="w-full border border-slate-300 px-3 py-2 font-mono text-slate-900"
+          />
+        </label>
+
+        <div className="space-y-1 md:col-span-3">
+          <span className="font-medium text-slate-700 block">
+            {t(lang, 'የሚያወጣው ባር ኮድ (Code 128B)', 'Generated Barcode Payload')}
+          </span>
+          <div className="border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800 truncate">
+            {buildMilitaryIdBarcodeValue(
+              useCustomHolder
+                ? customMilitaryId || 'STAFF0001'
+                : state.personnel.find((p) => p.id === idFormMemberId)?.militaryId ?? 'ENDF0000',
+              idFormNumber,
+              idFormExpiryDate,
+              getBarcodePrefixForCategory(idFormCategory)
+            )}
+          </div>
+        </div>
+
+        <div className="md:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1">
+            <span className="font-medium text-slate-700 block">
+              {t(lang, 'የተሰጠበት ቀን', 'Issue Date')}
+            </span>
+            <EthiopianDateInput
+              valueIso={idFormIssueDate}
+              onChangeIso={setIdFormIssueDate}
+              lang={lang}
+            />
+          </div>
+          <div className="space-y-1">
+            <span className="font-medium text-slate-700 block">
+              {t(lang, 'የሚያገለግልበት ቀን (Expiry)', 'Expiry Date')}
+            </span>
+            <EthiopianDateInput
+              valueIso={idFormExpiryDate}
+              onChangeIso={setIdFormExpiryDate}
+              lang={lang}
+            />
+          </div>
+        </div>
+      </div>
+
+        </div>
+
+        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setShowIdForm(false);
+              setEditingIdCard(null);
+            }}
+            className="px-4 py-2 text-xs font-medium border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 cursor-pointer"
+          >
+            {t(lang, 'ሰርዝ', 'Cancel')}
+          </button>
+          <button
+            type="submit"
+            className="px-4 py-2 text-xs font-medium text-white hover:opacity-95 cursor-pointer"
+            style={{ backgroundColor: activeFormTheme.headerHex }}
+          >
+            {editingIdCard
+              ? t(lang, 'ለውጦችን አስቀምጥ', 'Save Card & Badge Updates')
+              : t(lang, 'መታወቂያ፣ ባጅ እና ባር ኮድ ፍጠር', 'Issue ID, Badge & Barcode')}
+          </button>
+        </div>
+      </form>
+    </div>
+  ) : null;
+
   return (
     <div className="space-y-6">
       <ModuleHeader
         moduleNum="24"
-        titleAm="የመከላከያ መታወቂያ እና ወታደራዊ መንጃ ፍቃድ ሲስተም"
-        titleEn="Defense ID Card & Military Driving License System"
-        subtitleAm="CR-80 ደረጃ ያለው የመከላከያ መታወቂያ ካርድ፣ ባለ 7 ደረጃ ወታደራዊ መንጃ ፍቃድ፣ ISO Code 128B ባር ኮድ እና የበር መቆጣጠሪያ ማረጋገጫ።"
-        subtitleEn="CR-80 Defense Identity Cards, 7-class Military Vehicle Driving Licenses, scannable ISO Code 128B barcodes, and gate verification."
+        titleAm="የመከላከያ መታወቂያ፣ የደረት ባጅ እና መንጃ ፍቃድ ሲስተም"
+        titleEn="Defense ID, Civilian & Peacekeeping Badges & Driving License System"
+        subtitleAm="የወታደራዊ አባላት፣ የመከላከያ ሲቪል ቋሚ ሰራተኞች እና የሰላም ማስከበር (ሚሊተሪ / ሲቪል) መታወቂያ ካርዶች፣ የደረት ባጆች፣ መንጃ ፍቃድ እና ISO Code 128B / QR ባር ኮድ ማረጋገጫ።"
+        subtitleEn="CR-80 ID cards & wearable lanyard badges for Military, Defense Permanent Civilian, and Peacekeeping (Military & Civilian) personnel, plus Driving Licenses and barcode verification."
         lang={lang}
       />
 
@@ -687,7 +1530,7 @@ export function CredentialsModule() {
       <div className="grid grid-cols-2 lg:grid-cols-4 border border-slate-200 bg-white divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
         <div className="p-4">
           <div className="text-xs text-slate-500">
-            {t(lang, 'የመከላከያ መታወቂያዎች', 'Defense ID Cards')}
+            {t(lang, 'መታወቂያና የደረት ባጆች', 'ID Cards & Badges')}
           </div>
           <div className="mt-1 flex items-baseline gap-2">
             <span className="text-2xl font-semibold font-mono text-slate-900 tabular-nums">
@@ -746,6 +1589,18 @@ export function CredentialsModule() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('badges')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              activeTab === 'badges'
+                ? 'bg-[#0369A1] text-white shadow-sm'
+                : 'text-slate-700 hover:text-slate-900'
+            }`}
+          >
+            <BadgeCheck className="h-3.5 w-3.5" />
+            <span>{t(lang, 'የደረት ባጅ (ሲቪልና ሰላም ማስከበር)', 'Security Badges')}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('driving_licenses')}
             className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
               activeTab === 'driving_licenses'
@@ -795,26 +1650,103 @@ export function CredentialsModule() {
       </div>
 
       {/* ===================================================================== */}
-      {/* TAB 1: DEFENSE MILITARY ID CARD SYSTEM                                */}
+      {/* TAB 1: DEFENSE MILITARY, CIVILIAN & PEACEKEEPING ID CARD SYSTEM       */}
       {/* ===================================================================== */}
       {activeTab === 'id_cards' && (
-        <div className="space-y-6">
+        <div className="space-y-5">
+          {/* Quick Category Presets Bar */}
+          <div className="flex flex-wrap items-center gap-2 border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs">
+            <span className="font-semibold text-slate-700 mr-1">
+              {t(lang, 'ፈጣን ማውጫ፡', 'Quick Issue:')}
+            </span>
+            <button
+              type="button"
+              onClick={() => openNewIdForm('Active Duty')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-white bg-[#1B6B3A] hover:bg-[#14532D] cursor-pointer active:scale-[0.99] transition"
+            >
+              <Plus className="h-3 w-3" />
+              <span>{t(lang, 'የምድር ሃይል', 'Ground Force')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openNewIdForm('Air Force')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] cursor-pointer active:scale-[0.99] transition"
+            >
+              <Plus className="h-3 w-3" />
+              <span>{t(lang, 'የአየር ሃይል', 'Air Force')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openNewIdForm('Navy')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-white bg-[#1D4ED8] hover:bg-[#1E3A8A] cursor-pointer active:scale-[0.99] transition"
+            >
+              <Plus className="h-3 w-3" />
+              <span>{t(lang, 'የባህር ሃይል', 'Navy')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openNewIdForm('Commando & Airborne')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-white bg-[#B91C1C] hover:bg-[#7F1D1D] cursor-pointer active:scale-[0.99] transition"
+            >
+              <Plus className="h-3 w-3" />
+              <span>{t(lang, 'ኮማንዶና አየር ወለድ', 'Commando & Airborne')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openNewIdForm('Defense Civilian')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-white bg-[#4B5563] hover:bg-[#374151] cursor-pointer active:scale-[0.99] transition"
+            >
+              <Plus className="h-3 w-3" />
+              <span>{t(lang, 'ሲቪል ቋሚ ሰራተኛ', 'Defense Civilian')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openNewIdForm('Peacekeeping Military')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-white bg-[#0369A1] hover:bg-[#075985] cursor-pointer active:scale-[0.99] transition"
+            >
+              <Globe2 className="h-3 w-3" />
+              <span>{t(lang, 'ሰላም ማስከበር (ሚሊተሪ)', 'Peacekeeping Military')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openNewIdForm('Peacekeeping Civilian')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-white bg-[#0E7490] hover:bg-[#155E75] cursor-pointer active:scale-[0.99] transition"
+            >
+              <Globe2 className="h-3 w-3" />
+              <span>{t(lang, 'ሰላም ማስከበር (ሲቪል)', 'Peacekeeping Civilian')}</span>
+            </button>
+          </div>
+
           {/* Toolbar */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3 flex-1">
-              <div className="relative flex-1 min-w-[240px] max-w-md">
+              <div className="relative flex-1 min-w-[230px] max-w-md">
                 <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   value={idQuery}
                   onChange={(e) => setIdQuery(e.target.value)}
                   placeholder={t(
                     lang,
-                    'በካርድ ቁጥር፣ ባር ኮድ፣ ወታደራዊ ቁጥር ወይም ስም ፈልግ...',
-                    'Search by Card No., Barcode, Mil. ID, or Name...'
+                    'በካርድ/ባጅ ቁጥር፣ ባር ኮድ፣ ተልዕኮ ወይም ስም ፈልግ...',
+                    'Search by Card/Badge No., Barcode, Mission, or Name...'
                   )}
                   className="w-full border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
                 />
               </div>
+
+              <select
+                value={idCategoryFilter}
+                onChange={(e) => setIdCategoryFilter(e.target.value)}
+                aria-label={t(lang, 'የካርድ ምድብ', 'Card Category')}
+                className="border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
+              >
+                <option value="ALL">{t(lang, 'ሁሉም ምድቦች', 'All Categories')}</option>
+                {ID_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {lang === 'am' ? ID_CATEGORY_LABELS[cat].am : ID_CATEGORY_LABELS[cat].en}
+                  </option>
+                ))}
+              </select>
 
               <select
                 value={idStatusFilter}
@@ -833,225 +1765,10 @@ export function CredentialsModule() {
 
             <div className="flex flex-wrap items-center gap-2">
               <ReportExportToolbar report={idRegistryReport} lang={lang} onExported={showToast} />
-              <button
-                type="button"
-                onClick={() => (showIdForm ? setShowIdForm(false) : openNewIdForm())}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#1B4332] text-white hover:bg-[#143326] whitespace-nowrap shrink-0"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{t(lang, 'አዲስ መታወቂያ አውጣ', 'Issue New Defense ID')}</span>
-              </button>
             </div>
           </div>
 
-          {/* Issue / Edit ID Card Form */}
-          {showIdForm && (
-            <form
-              onSubmit={handleSaveIdCard}
-              className="border border-slate-300 bg-white p-5 space-y-5"
-            >
-              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                <h2 className="text-sm font-semibold text-slate-900">
-                  {editingIdCard
-                    ? t(lang, 'የመከላከያ መታወቂያ መረጃ ማስተካከያ', 'Edit Defense ID Card')
-                    : t(lang, 'አዲስ የመከላከያ መታወቂያ ካርድ ማውጫ ቅጽ', 'Issue New Defense ID Card')}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowIdForm(false);
-                    setEditingIdCard(null);
-                  }}
-                  className="p-1 text-slate-500 hover:text-slate-900"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                <label className="space-y-1 block md:col-span-2">
-                  <span className="font-medium text-slate-700">
-                    {t(lang, 'የሰራዊት አባል ምረጥ', 'Select Service Member')} *
-                  </span>
-                  <select
-                    value={idFormMemberId}
-                    onChange={(e) => {
-                      const mId = e.target.value;
-                      setIdFormMemberId(mId);
-                      const m = state.personnel.find((p) => p.id === mId);
-                      if (m) {
-                        setIdFormPhotoUrl(m.photoUrl);
-                        setIdFormEmergencyPhone(m.phone || '+251-911-');
-                      }
-                    }}
-                    className="w-full border border-slate-300 px-3 py-2 bg-white text-slate-900"
-                    required
-                  >
-                    {state.personnel.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.militaryId} · {lang === 'am' ? p.rankAm : p.rankEn} —{' '}
-                        {lang === 'am' ? p.fullNameAm : p.fullNameEn}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="space-y-1 block">
-                  <span className="font-medium text-slate-700">
-                    {t(lang, 'የካርድ መለያ ቁጥር', 'Card Serial Number')} *
-                  </span>
-                  <input
-                    value={idFormNumber}
-                    onChange={(e) => setIdFormNumber(e.target.value)}
-                    className="w-full border border-slate-300 px-3 py-2 font-mono text-slate-900"
-                    required
-                  />
-                </label>
-
-                <label className="space-y-1 block">
-                  <span className="font-medium text-slate-700">
-                    {t(lang, 'የካርድ አይነት', 'Card Category')}
-                  </span>
-                  <select
-                    value={idFormCategory}
-                    onChange={(e) => setIdFormCategory(e.target.value as MilitaryIdCardCategory)}
-                    className="w-full border border-slate-300 px-3 py-2 bg-white text-slate-900"
-                  >
-                    {ID_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {lang === 'am' ? ID_CATEGORY_LABELS[cat].am : ID_CATEGORY_LABELS[cat].en}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="space-y-1 block">
-                  <span className="font-medium text-slate-700">
-                    {t(lang, 'የደም አይነት (Blood Group)', 'Blood Group')}
-                  </span>
-                  <select
-                    value={idFormBloodGroup}
-                    onChange={(e) => setIdFormBloodGroup(e.target.value as BloodGroup)}
-                    className="w-full border border-slate-300 px-3 py-2 bg-white font-mono text-slate-900"
-                  >
-                    {BLOOD_GROUPS.map((bg) => (
-                      <option key={bg} value={bg}>
-                        {bg}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <div className="space-y-1">
-                  <span className="font-medium text-slate-700 block">
-                    {t(lang, 'የአባሉ ፎቶ (አማራጭ መቀየሪያ)', 'ID Portrait Photo')}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <PortraitAvatar
-                      src={idFormPhotoUrl}
-                      alt="Member Preview"
-                      size="sm"
-                    />
-                    <input
-                      ref={idPhotoInputRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => handlePhotoUpload(e, setIdFormPhotoUrl)}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => idPhotoInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-800"
-                    >
-                      <Upload className="h-3.5 w-3.5" />
-                      <span>{t(lang, 'ፎቶ ቀይር / ጫን', 'Upload Photo')}</span>
-                    </button>
-                  </div>
-                </div>
-
-                <label className="space-y-1 block">
-                  <span className="font-medium text-slate-700">
-                    {t(lang, 'የአደጋ ጊዜ ተጠሪ ስም', 'Emergency Contact Name')}
-                  </span>
-                  <input
-                    value={idFormEmergencyName}
-                    onChange={(e) => setIdFormEmergencyName(e.target.value)}
-                    placeholder={t(lang, 'ለምሳሌ፡ ወ/ሮ ትግስት አበበ', 'e.g. Tigist Abebe')}
-                    className="w-full border border-slate-300 px-3 py-2 text-slate-900"
-                  />
-                </label>
-
-                <label className="space-y-1 block">
-                  <span className="font-medium text-slate-700">
-                    {t(lang, 'የአደጋ ጊዜ ስልክ', 'Emergency Phone')}
-                  </span>
-                  <input
-                    value={idFormEmergencyPhone}
-                    onChange={(e) => setIdFormEmergencyPhone(e.target.value)}
-                    className="w-full border border-slate-300 px-3 py-2 font-mono text-slate-900"
-                  />
-                </label>
-
-                <div className="space-y-1">
-                  <span className="font-medium text-slate-700 block">
-                    {t(lang, 'የሚያወጣው ባር ኮድ (Code 128B)', 'Generated Barcode Payload')}
-                  </span>
-                  <div className="border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800 truncate">
-                    {buildMilitaryIdBarcodeValue(
-                      state.personnel.find((p) => p.id === idFormMemberId)?.militaryId ?? 'ENDF0000',
-                      idFormNumber,
-                      idFormExpiryDate
-                    )}
-                  </div>
-                </div>
-
-                <div className="md:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <span className="font-medium text-slate-700 block">
-                      {t(lang, 'የተሰጠበት ቀን', 'Issue Date')}
-                    </span>
-                    <EthiopianDateInput
-                      valueIso={idFormIssueDate}
-                      onChangeIso={setIdFormIssueDate}
-                      lang={lang}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <span className="font-medium text-slate-700 block">
-                      {t(lang, 'የሚያገለግልበት ቀን (Expiry)', 'Expiry Date')}
-                    </span>
-                    <EthiopianDateInput
-                      valueIso={idFormExpiryDate}
-                      onChangeIso={setIdFormExpiryDate}
-                      lang={lang}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowIdForm(false);
-                    setEditingIdCard(null);
-                  }}
-                  className="px-4 py-2 text-xs font-medium border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
-                >
-                  {t(lang, 'ሰርዝ', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-medium bg-[#1B4332] text-white hover:bg-[#143326]"
-                >
-                  {editingIdCard
-                    ? t(lang, 'ለውጦችን አስቀምጥ', 'Save Card Updates')
-                    : t(lang, 'መታወቂያውን አውጣና ባር ኮድ ፍጠር', 'Issue ID & Generate Barcode')}
-                </button>
-              </div>
-            </form>
-          )}
+          {idBadgeFormElement}
 
           {/* Master-Detail ID Workspace */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1060,8 +1777,8 @@ export function CredentialsModule() {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
-                    <th className="py-2.5 px-3">{t(lang, 'ካርድ / መለያ', 'Card / Mil. ID')}</th>
-                    <th className="py-2.5 px-3">{t(lang, 'አባል', 'Member')}</th>
+                    <th className="py-2.5 px-3">{t(lang, 'ካርድ / ምድብ', 'Card / Category')}</th>
+                    <th className="py-2.5 px-3">{t(lang, 'ባለመብት', 'Holder')}</th>
                     <th className="py-2.5 px-3">{t(lang, 'ሁኔታ', 'Status')}</th>
                   </tr>
                 </thead>
@@ -1071,7 +1788,7 @@ export function CredentialsModule() {
                       <td colSpan={3} className="py-8 px-4 text-center text-slate-500">
                         {t(
                           lang,
-                          'ምንም የመከላከያ መታወቂያ አልተገኘም። «አዲስ መታወቂያ አውጣ» ይጫኑ።',
+                          'ምንም የመከላከያ መታወቂያ አልተገኘም።',
                           'No matching Defense ID cards found.'
                         )}
                       </td>
@@ -1079,6 +1796,7 @@ export function CredentialsModule() {
                   ) : (
                     filteredIdCards.map((c) => {
                       const isSel = selectedIdCard?.id === c.id;
+                      const catTheme = ID_CATEGORY_THEMES[c.cardCategory] ?? ID_CATEGORY_THEMES['Active Duty'];
                       return (
                         <tr
                           key={c.id}
@@ -1087,19 +1805,32 @@ export function CredentialsModule() {
                             isSel ? 'bg-emerald-950/[0.05]' : 'hover:bg-slate-50'
                           }`}
                         >
-                          <td className="py-3 px-3 font-mono tabular-nums whitespace-nowrap">
-                            <div className="font-semibold text-slate-900">{c.cardNumber}</div>
-                            <div className="text-[11px] text-slate-500">{c.militaryId}</div>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <div className="font-mono font-semibold text-slate-900 tabular-nums">
+                              {c.cardNumber}
+                            </div>
+                            <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-slate-600">
+                              <span
+                                className="h-2 w-2 rounded-full shrink-0"
+                                style={{ backgroundColor: catTheme.headerHex }}
+                              />
+                              <span className="truncate max-w-[130px]">
+                                {lang === 'am'
+                                  ? ID_CATEGORY_LABELS[c.cardCategory].am
+                                  : ID_CATEGORY_LABELS[c.cardCategory].en}
+                              </span>
+                            </div>
                           </td>
                           <td className="py-3 px-3">
                             <div className="flex items-center gap-2.5">
                               <PortraitAvatar src={c.photoUrl} alt={c.fullNameEn} size="sm" />
                               <div className="min-w-0">
-                                <div className="font-medium text-slate-900 truncate max-w-[175px]">
+                                <div className="font-medium text-slate-900 truncate max-w-[165px]">
                                   {lang === 'am' ? c.fullNameAm : c.fullNameEn}
                                 </div>
-                                <div className="text-[11px] text-slate-500 truncate max-w-[175px]">
-                                  {lang === 'am' ? c.rankAm : c.rankEn} · {c.bloodGroup}
+                                <div className="text-[11px] text-slate-500 truncate max-w-[165px]">
+                                  {lang === 'am' ? c.rankAm : c.rankEn}
+                                  {c.missionCode ? ` · ${c.missionCode}` : ` · ${c.bloodGroup}`}
                                 </div>
                               </div>
                             </div>
@@ -1118,15 +1849,22 @@ export function CredentialsModule() {
               </table>
             </div>
 
-            {/* Right Physical Card Preview Studio (7 cols) */}
+            {/* Right Physical Card / Badge Preview Studio (7 cols) */}
             <div className="lg:col-span-7 border border-slate-200 bg-white">
               {selectedIdCard ? (
                 <div className="p-5 space-y-5">
                   {/* Studio Action Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
                     <div>
-                      <div className="text-xs text-slate-500 font-mono tabular-nums">
-                        {selectedIdCard.cardNumber} · {selectedIdCard.militaryId}
+                      <div className="text-xs text-slate-500 font-mono tabular-nums flex flex-wrap items-center gap-2">
+                        <span>{selectedIdCard.cardNumber}</span>
+                        <span>·</span>
+                        <span>{selectedIdCard.militaryId}</span>
+                        {selectedIdCard.missionCode && (
+                          <span className="px-1.5 py-0.5 bg-sky-100 text-sky-900 font-semibold">
+                            {selectedIdCard.missionCode}
+                          </span>
+                        )}
                       </div>
                       <h3 className="text-base font-semibold text-slate-900 mt-0.5">
                         {lang === 'am' ? selectedIdCard.fullNameAm : selectedIdCard.fullNameEn}
@@ -1134,6 +1872,26 @@ export function CredentialsModule() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex items-center gap-1 p-0.5 bg-slate-100 border border-slate-200 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setIdPreviewFormat('card')}
+                          className={`px-2.5 py-1 font-medium ${
+                            idPreviewFormat === 'card' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                          }`}
+                        >
+                          {t(lang, 'መታወቂያ ካርድ', 'ID Card')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIdPreviewFormat('badge')}
+                          className={`px-2.5 py-1 font-medium ${
+                            idPreviewFormat === 'badge' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                          }`}
+                        >
+                          {t(lang, 'የደረት ባጅ', 'Badge')}
+                        </button>
+                      </div>
                       <button
                         type="button"
                         onClick={() => {
@@ -1143,7 +1901,7 @@ export function CredentialsModule() {
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 whitespace-nowrap"
                       >
                         <ScanBarcode className="h-3.5 w-3.5 text-[#1B4332]" />
-                        <span>{t(lang, 'ባር ኮድ አረጋግጥ', 'Verify Barcode')}</span>
+                        <span>{t(lang, 'ባር ኮድ አረጋግጥ', 'Verify')}</span>
                       </button>
                       <button
                         type="button"
@@ -1151,27 +1909,41 @@ export function CredentialsModule() {
                         onClick={() =>
                           void handleExportSingleCardPdf(
                             idCardPrintRef,
-                            `ENDF-ID-${selectedIdCard.militaryId}`
+                            idPreviewFormat === 'badge'
+                              ? `ENDF-BADGE-${selectedIdCard.militaryId}`
+                              : `ENDF-ID-${selectedIdCard.militaryId}`
                           )
                         }
                         className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium bg-[#1B4332] text-white hover:bg-[#143326] disabled:opacity-60 whitespace-nowrap"
                       >
                         <Download className="h-3.5 w-3.5" />
-                        <span>{t(lang, 'የካርድ PDF አውርድ', 'Export Card PDF')}</span>
+                        <span>
+                          {idPreviewFormat === 'badge'
+                            ? t(lang, 'ባጅ PDF አውርድ', 'Export Badge PDF')
+                            : t(lang, 'የካርድ PDF አውርድ', 'Export Card PDF')}
+                        </span>
                       </button>
                     </div>
                   </div>
 
-                  {/* Card Display Stage */}
+                  {/* Card / Badge Display Stage */}
                   <div
                     ref={idCardPrintRef}
                     className="bg-slate-100/80 border border-slate-200 p-4 sm:p-5 overflow-x-auto"
                   >
-                    <MilitaryIdCardSheet
-                      card={selectedIdCard}
-                      lang={lang}
-                      side={cardSideView}
-                    />
+                    {idPreviewFormat === 'badge' ? (
+                      <SecurityBadgeSheet
+                        card={selectedIdCard}
+                        lang={lang}
+                        side={cardSideView}
+                      />
+                    ) : (
+                      <MilitaryIdCardSheet
+                        card={selectedIdCard}
+                        lang={lang}
+                        side={cardSideView}
+                      />
+                    )}
                   </div>
 
                   {/* Lifecycle Controls & Metadata */}
@@ -1196,7 +1968,8 @@ export function CredentialsModule() {
                             barcodeValue: buildMilitaryIdBarcodeValue(
                               selectedIdCard.militaryId,
                               selectedIdCard.cardNumber,
-                              newExp
+                              newExp,
+                              getBarcodePrefixForCategory(selectedIdCard.cardCategory)
                             ),
                             statusReasonAm: undefined,
                             statusReasonEn: undefined,
@@ -1291,6 +2064,395 @@ export function CredentialsModule() {
               ) : (
                 <div className="p-10 text-center text-sm text-slate-500">
                   {t(lang, 'ከግራ በኩል ካርድ ይምረጡ ወይም አዲስ ያውጡ።', 'Select an ID card or issue a new one.')}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 2: WEARABLE SECURITY BADGE SYSTEM (CIVILIAN & PEACEKEEPING)       */}
+      {/* ===================================================================== */}
+      {activeTab === 'badges' && (
+        <div className="space-y-5">
+          {/* Category Quick Filter & Issue Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border border-slate-200 bg-white p-3.5">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {(
+                [
+                  { key: 'ALL', am: 'ሁሉም ባጆች', en: 'All Badges', hex: '#0F172A' },
+                  { key: 'Active Duty', am: 'የምድር ሃይል', en: 'Ground Force', hex: '#1B6B3A' },
+                  { key: 'Air Force', am: 'የአየር ሃይል', en: 'Air Force', hex: '#0284C7' },
+                  { key: 'Navy', am: 'የባህር ሃይል', en: 'Navy', hex: '#1D4ED8' },
+                  {
+                    key: 'Commando & Airborne',
+                    am: 'ኮማንዶና አየር ወለድ',
+                    en: 'Commando',
+                    hex: '#B91C1C',
+                  },
+                  {
+                    key: 'Defense Civilian',
+                    am: 'ሲቪል ቋሚ ሰራተኛ',
+                    en: 'Defense Civilian',
+                    hex: '#4B5563',
+                  },
+                  {
+                    key: 'Peacekeeping Military',
+                    am: 'ሰላም ማስከበር (ሚሊተሪ)',
+                    en: 'PK Military',
+                    hex: '#0369A1',
+                  },
+                  {
+                    key: 'Peacekeeping Civilian',
+                    am: 'ሰላም ማስከበር (ሲቪል)',
+                    en: 'PK Civilian',
+                    hex: '#0E7490',
+                  },
+                  { key: 'Command Staff', am: 'ከፍተኛ አዛዥ', en: 'Command Staff', hex: '#155730' },
+                ] as const
+              ).map((item) => {
+                const active = badgeCategoryFilter === item.key;
+                const count =
+                  item.key === 'ALL'
+                    ? idCards.length
+                    : idCards.filter((c) => c.cardCategory === item.key).length;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setBadgeCategoryFilter(item.key)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 border font-medium transition-colors ${
+                      active
+                        ? 'text-white border-transparent'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                    style={active ? { backgroundColor: item.hex } : undefined}
+                  >
+                    {!active && (
+                      <span
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{ backgroundColor: item.hex }}
+                      />
+                    )}
+                    <span>{lang === 'am' ? item.am : item.en}</span>
+                    <span className="font-mono text-[10.5px] opacity-80">({count})</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => openNewIdForm('Defense Civilian')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-white bg-[#4B5563] hover:bg-[#374151]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{t(lang, '+ ሲቪል ቋሚ ባጅ', '+ Civilian Badge')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openNewIdForm('Peacekeeping Military')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-white bg-[#0369A1] hover:bg-[#075985]"
+              >
+                <Globe2 className="h-3.5 w-3.5" />
+                <span>{t(lang, '+ ሰላም ማስከበር ሚሊተሪ', '+ PK Military')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openNewIdForm('Peacekeeping Civilian')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-white bg-[#0E7490] hover:bg-[#155E75]"
+              >
+                <Globe2 className="h-3.5 w-3.5" />
+                <span>{t(lang, '+ ሰላም ማስከበር ሲቪል', '+ PK Civilian')}</span>
+              </button>
+            </div>
+          </div>
+
+          {idBadgeFormElement}
+
+          {/* Search Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[240px] max-w-md">
+              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={badgeQuery}
+                onChange={(e) => setBadgeQuery(e.target.value)}
+                placeholder={t(
+                  lang,
+                  'በባጅ ቁጥር፣ የመግቢያ ቀጣና፣ ተልዕኮ ወይም ስም ፈልግ...',
+                  'Search by Badge No., Access Zone, Mission, or Name...'
+                )}
+                className="w-full border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
+              />
+            </div>
+            <ReportExportToolbar report={idRegistryReport} lang={lang} onExported={showToast} />
+          </div>
+
+          {/* Master-Detail Security Badge Studio */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left Badge Roster (5 cols) */}
+            <div className="lg:col-span-5 border border-slate-200 bg-white overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
+                    <th className="py-2.5 px-3">{t(lang, 'ባጅ / ቀጣና', 'Badge / Zone')}</th>
+                    <th className="py-2.5 px-3">{t(lang, 'ባለመብት', 'Holder')}</th>
+                    <th className="py-2.5 px-3">{t(lang, 'ሁኔታ', 'Status')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 text-xs">
+                  {filteredBadgeCards.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="py-8 px-4 text-center text-slate-500">
+                        {t(lang, 'ምንም የደረት ባጅ አልተገኘም።', 'No matching security badges found.')}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredBadgeCards.map((c) => {
+                      const isSel = selectedBadgeCard?.id === c.id;
+                      const catTheme = ID_CATEGORY_THEMES[c.cardCategory] ?? ID_CATEGORY_THEMES['Active Duty'];
+                      const bNo = c.badgeNumber || `BDG-${c.cardNumber.replace(/^ENDF-/, '')}`;
+                      return (
+                        <tr
+                          key={c.id}
+                          onClick={() => setSelectedBadgeCardId(c.id)}
+                          className={`cursor-pointer transition-colors ${
+                            isSel ? 'bg-sky-950/[0.05]' : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <td className="py-3 px-3">
+                            <div className="font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                              {bNo}
+                            </div>
+                            <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-600">
+                              <span
+                                className="h-2 w-2 rounded-full shrink-0"
+                                style={{ backgroundColor: catTheme.headerHex }}
+                              />
+                              <span className="truncate max-w-[130px]">
+                                {c.missionCode ? `${c.missionCode} · ` : ''}
+                                {lang === 'am'
+                                  ? ID_CATEGORY_LABELS[c.cardCategory].am
+                                  : ID_CATEGORY_LABELS[c.cardCategory].en}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="flex items-center gap-2.5">
+                              <PortraitAvatar src={c.photoUrl} alt={c.fullNameEn} size="sm" />
+                              <div className="min-w-0">
+                                <div className="font-medium text-slate-900 truncate max-w-[155px]">
+                                  {lang === 'am' ? c.fullNameAm : c.fullNameEn}
+                                </div>
+                                <div className="text-[10.5px] text-slate-500 truncate max-w-[155px]">
+                                  {c.badgeAccessZone || (lang === 'am' ? c.unitNameAm : c.unitNameEn)}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <StatusText
+                              tone={statusTone(c.status)}
+                              label={credentialStatusLabel(c.status, lang)}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Right Wearable Badge Preview Studio (7 cols) */}
+            <div className="lg:col-span-7 border border-slate-200 bg-white">
+              {selectedBadgeCard ? (
+                <div className="p-5 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+                    <div>
+                      <div className="text-xs text-slate-500 font-mono tabular-nums flex flex-wrap items-center gap-2">
+                        <span>
+                          {selectedBadgeCard.badgeNumber ||
+                            `BDG-${selectedBadgeCard.cardNumber.replace(/^ENDF-/, '')}`}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          {lang === 'am'
+                            ? ID_CATEGORY_LABELS[selectedBadgeCard.cardCategory].am
+                            : ID_CATEGORY_LABELS[selectedBadgeCard.cardCategory].en}
+                        </span>
+                        {selectedBadgeCard.missionCode && (
+                          <span className="px-1.5 py-0.5 bg-sky-100 text-sky-900 font-semibold">
+                            {selectedBadgeCard.missionCode}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-base font-semibold text-slate-900 mt-0.5">
+                        {lang === 'am' ? selectedBadgeCard.fullNameAm : selectedBadgeCard.fullNameEn}
+                      </h3>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setScanInput(selectedBadgeCard.barcodeValue);
+                          setActiveTab('scanner');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+                      >
+                        <ScanBarcode className="h-3.5 w-3.5 text-[#0369A1]" />
+                        <span>{t(lang, 'ባር ኮድ አረጋግጥ', 'Verify Barcode')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isExportingCardPdf}
+                        onClick={() =>
+                          void handleExportSingleCardPdf(
+                            badgeCardPrintRef,
+                            `ENDF-BADGE-${selectedBadgeCard.militaryId}`
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium bg-[#0369A1] text-white hover:bg-[#075985] disabled:opacity-60 whitespace-nowrap"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>{t(lang, 'የደረት ባጅ PDF አውርድ', 'Export Badge PDF')}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Badge Display Stage */}
+                  <div
+                    ref={badgeCardPrintRef}
+                    className="bg-slate-100/80 border border-slate-200 p-4 sm:p-6 overflow-x-auto flex justify-center"
+                  >
+                    <SecurityBadgeSheet
+                      card={selectedBadgeCard}
+                      lang={lang}
+                      side={cardSideView}
+                    />
+                  </div>
+
+                  {/* Lifecycle Controls */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEditIdForm(selectedBadgeCard)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        <span>{t(lang, 'አስተካክል', 'Edit')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const newExp = addYearsIso(todayIso, 5);
+                          updateIdCard(selectedBadgeCard.id, {
+                            status: 'Active',
+                            issueDate: todayIso,
+                            expiryDate: newExp,
+                            barcodeValue: buildMilitaryIdBarcodeValue(
+                              selectedBadgeCard.militaryId,
+                              selectedBadgeCard.cardNumber,
+                              newExp,
+                              getBarcodePrefixForCategory(selectedBadgeCard.cardCategory)
+                            ),
+                            statusReasonAm: undefined,
+                            statusReasonEn: undefined,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 text-emerald-700" />
+                        <span>{t(lang, 'ለ5 ዓመት አድስ', 'Renew +5 Yrs')}</span>
+                      </button>
+                      {selectedBadgeCard.status === 'Suspended' || selectedBadgeCard.status === 'Lost' ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateIdCard(selectedBadgeCard.id, {
+                              status: 'Active',
+                              statusReasonAm: undefined,
+                              statusReasonEn: undefined,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-emerald-700 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>{t(lang, 'እግድ አንሳ (አንቃ)', 'Reactivate')}</span>
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateIdCard(selectedBadgeCard.id, {
+                                status: 'Suspended',
+                                statusReasonAm: 'በአስተዳደር ውሳኔ ለጊዜው ታግዷል',
+                                statusReasonEn: 'Administratively suspended',
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                          >
+                            <ShieldAlert className="h-3.5 w-3.5" />
+                            <span>{t(lang, 'አግድ', 'Suspend')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateIdCard(selectedBadgeCard.id, {
+                                status: 'Lost',
+                                statusReasonAm: 'ባጁ ስለጠፋ ሪፖርት ተደርጎ ተዘግቷል',
+                                statusReasonEn: 'Reported lost — deactivated',
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-red-300 bg-red-50 text-red-900 hover:bg-red-100"
+                          >
+                            <AlertTriangle className="h-3.5 w-3.5" />
+                            <span>{t(lang, 'ጠፍቷል (ዝጋ)', 'Mark Lost')}</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    {confirmDeleteIdCard === selectedBadgeCard.id ? (
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            deleteIdCard(selectedBadgeCard.id);
+                            setConfirmDeleteIdCard(null);
+                          }}
+                          className="px-2.5 py-1.5 text-xs bg-red-700 text-white"
+                        >
+                          {t(lang, 'አረጋግጥ ሰርዝ', 'Confirm Delete')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteIdCard(null)}
+                          className="px-2.5 py-1.5 text-xs border border-slate-300"
+                        >
+                          {t(lang, 'ተው', 'Cancel')}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteIdCard(selectedBadgeCard.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-red-700 hover:bg-red-50 border border-transparent hover:border-red-200"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>{t(lang, 'ሰርዝ', 'Delete')}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="p-10 text-center text-sm text-slate-500">
+                  {t(lang, 'ከግራ በኩል የደረት ባጅ ይምረጡ ወይም አዲስ ያውጡ።', 'Select a security badge or issue a new one.')}
                 </div>
               )}
             </div>
@@ -2189,7 +3351,9 @@ export function CredentialsModule() {
                         {c.barcodeValue}
                       </div>
                       <div className="text-[11px] text-slate-500 truncate">
-                        ID · {lang === 'am' ? c.fullNameAm : c.fullNameEn}
+                        {getBarcodePrefixForCategory(c.cardCategory)}
+                        {c.missionCode ? ` (${c.missionCode})` : ''} ·{' '}
+                        {lang === 'am' ? c.fullNameAm : c.fullNameEn}
                       </div>
                     </div>
                     <StatusText tone={statusTone(c.status)} label={c.status} />
@@ -2256,8 +3420,8 @@ export function CredentialsModule() {
                           )
                         : t(
                             lang,
-                            `የመከላከያ መታወቂያ ካርድ (${scanEvaluation.matchedCard.militaryId}) ቼክ ድምር እና ህጋዊነት ተረጋግጧል።`,
-                            `Defense Military ID (${scanEvaluation.matchedCard.militaryId}) checksum and active duty registry confirmed.`
+                            `${ID_CATEGORY_LABELS[scanEvaluation.matchedId!.cardCategory].am} (${scanEvaluation.matchedCard.militaryId}) ቼክ ድምር እና ህጋዊነት ተረጋግጧል።`,
+                            `${ID_CATEGORY_LABELS[scanEvaluation.matchedId!.cardCategory].en} (${scanEvaluation.matchedCard.militaryId}) checksum and active registry confirmed.`
                           )}
                     </div>
                   </div>
@@ -2279,13 +3443,18 @@ export function CredentialsModule() {
                       </div>
                     </div>
                     <div>
-                      <div className="text-slate-500">{t(lang, 'ወታደራዊ ቁጥር', 'Military ID')}</div>
+                      <div className="text-slate-500">
+                        {scanEvaluation.matchedId &&
+                        ID_CATEGORY_THEMES[scanEvaluation.matchedId.cardCategory]?.isCivilian
+                          ? t(lang, 'የሰራተኛ መለያ ቁጥር', 'Employee ID')
+                          : t(lang, 'ወታደራዊ ቁጥር', 'Service ID')}
+                      </div>
                       <div className="text-sm font-mono font-bold text-slate-900 tabular-nums">
                         {scanEvaluation.matchedCard.militaryId}
                       </div>
                     </div>
                     <div>
-                      <div className="text-slate-500">{t(lang, 'ማዕረግ', 'Rank')}</div>
+                      <div className="text-slate-500">{t(lang, 'ማዕረግ / ሚና', 'Rank / Role')}</div>
                       <div className="font-medium text-slate-900">
                         {lang === 'am'
                           ? scanEvaluation.matchedCard.rankAm
@@ -2314,6 +3483,63 @@ export function CredentialsModule() {
                     </div>
                   </div>
                 </div>
+
+                {scanEvaluation.matchedId && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs border border-slate-200 bg-slate-50/80 p-3.5">
+                    <div>
+                      <div className="text-slate-500">{t(lang, 'የመታወቂያ / ባጅ ምድብ', 'Credential Category')}</div>
+                      <div className="font-semibold text-slate-900 flex items-center gap-1.5 mt-0.5">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{
+                            backgroundColor:
+                              ID_CATEGORY_THEMES[scanEvaluation.matchedId.cardCategory]?.headerHex ?? '#1B4332',
+                          }}
+                        />
+                        <span>
+                          {lang === 'am'
+                            ? ID_CATEGORY_LABELS[scanEvaluation.matchedId.cardCategory].am
+                            : ID_CATEGORY_LABELS[scanEvaluation.matchedId.cardCategory].en}
+                        </span>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-500">{t(lang, 'የደረት ባጅ ቁጥር', 'Badge Number')}</div>
+                      <div className="font-mono font-semibold text-slate-900 mt-0.5">
+                        {scanEvaluation.matchedId.badgeNumber ||
+                          `BDG-${scanEvaluation.matchedId.cardNumber.replace(/^ENDF-/, '')}`}
+                      </div>
+                    </div>
+                    {(scanEvaluation.matchedId.missionNameAm || scanEvaluation.matchedId.missionCode) && (
+                      <div>
+                        <div className="text-slate-500">{t(lang, 'የሰላም ማስከበር ተልዕኮ', 'Peacekeeping Mission')}</div>
+                        <div className="font-semibold text-sky-900 mt-0.5">
+                          {scanEvaluation.matchedId.missionCode}
+                          {scanEvaluation.matchedId.contingentLabel
+                            ? ` · ${scanEvaluation.matchedId.contingentLabel}`
+                            : ''}
+                          {(lang === 'am'
+                            ? scanEvaluation.matchedId.missionNameAm
+                            : scanEvaluation.matchedId.missionNameEn) && (
+                            <div className="text-[11px] font-normal text-slate-700">
+                              {lang === 'am'
+                                ? scanEvaluation.matchedId.missionNameAm
+                                : scanEvaluation.matchedId.missionNameEn}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    {scanEvaluation.matchedId.badgeAccessZone && (
+                      <div>
+                        <div className="text-slate-500">{t(lang, 'የመግቢያ ቀጣና (Access Zone)', 'Authorized Access Zone')}</div>
+                        <div className="font-mono font-semibold text-slate-900 mt-0.5">
+                          {scanEvaluation.matchedId.badgeAccessZone}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {scanEvaluation.matchedDl && (
                   <div className="space-y-3">

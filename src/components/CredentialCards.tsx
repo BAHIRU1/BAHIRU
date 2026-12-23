@@ -9,7 +9,7 @@ import {
   MilitaryIdCard,
   MilitaryIdCardCategory,
 } from '../types/erp';
-import { ENDF_CREST_TRANSPARENT } from '../data/seedData';
+import { ENDF_CREST_TRANSPARENT, FDRE_EMBLEM_IMAGE } from '../data/seedData';
 import { encodeCode128B } from '../utils/barcodeGenerator';
 import { formatDualDate, isoToEthiopic } from '../utils/ethiopianCalendar';
 import { t } from '../i18n/translations';
@@ -184,11 +184,261 @@ export const DRIVING_CLASS_CATALOG: Array<{
 ];
 
 export const ID_CATEGORY_LABELS: Record<MilitaryIdCardCategory, { am: string; en: string }> = {
-  'Active Duty': { am: 'በስራ ላይ ያለ አባል', en: 'ACTIVE DUTY' },
+  'Active Duty': { am: 'የምድር ሃይል / በስራ ላይ ያለ አባል', en: 'GROUND FORCE / ACTIVE DUTY' },
   'Command Staff': { am: 'ከፍተኛ አዛዥ / ስታፍ', en: 'COMMAND STAFF' },
+  'Air Force': { am: 'የአየር ሃይል ሠራዊት', en: 'AIR FORCE' },
+  Navy: { am: 'የባህር ሃይል ሠራዊት', en: 'NAVY' },
+  'Commando & Airborne': { am: 'የኮማንዶና አየር ወለድ ሠራዊት', en: 'COMMANDO & AIRBORNE' },
   Reserve: { am: 'ተጠባባቂ ሰራዊት', en: 'RESERVE FORCE' },
   Veteran: { am: 'ጡረተኛ / ቬተራን', en: 'RETIRED VETERAN' },
-  'Defense Civilian': { am: 'የመከላከያ ሲቪል ሰራተኛ', en: 'DEFENSE CIVILIAN' },
+  'Defense Civilian': { am: 'የመከላከያ ሲቪል ቋሚ ሰራተኛ', en: 'DEFENSE PERMANENT CIVILIAN' },
+  'Peacekeeping Military': { am: 'የሰላም ማስከበር (ሚሊተሪ)', en: 'PEACEKEEPING MILITARY' },
+  'Peacekeeping Civilian': { am: 'የሰላም ማስከበር (ሲቪል)', en: 'PEACEKEEPING CIVILIAN' },
+};
+
+export interface IdCategoryTheme {
+  headerHex: string;
+  accentHex: string;
+  ribbonBgHex: string;
+  ribbonTextClass: string;
+  titleAm: string;
+  titleEn: string;
+  badgeTitleAm: string;
+  badgeTitleEn: string;
+  badgeRibbonAm: string;
+  badgeRibbonEn: string;
+  idLabelAm: string;
+  idLabelEn: string;
+  roleLabelAm: string;
+  roleLabelEn: string;
+  isCivilian: boolean;
+  isPeacekeeping: boolean;
+  radialTint: string;
+  sealLabel: string;
+  cardBgHex?: string;
+  titleColorHex?: string;
+  cardTextLight?: boolean;
+}
+
+export const ID_CATEGORY_THEMES: Record<MilitaryIdCardCategory, IdCategoryTheme> = {
+  'Active Duty': {
+    headerHex: '#0F4524',
+    accentHex: '#F3D287',
+    ribbonBgHex: '#0B331A',
+    ribbonTextClass: 'text-[#F3D287]',
+    titleAm: 'የኢትዮጵያ የመከላከያ ሠራዊት መታወቂያ',
+    titleEn: 'ETHIOPIAN NATIONAL DEFENSE FORCE ID CARD',
+    badgeTitleAm: 'የኢትዮጵያ የመከላከያ ሠራዊት የደረት ባጅ',
+    badgeTitleEn: 'ENDF SECURITY BADGE',
+    badgeRibbonAm: 'ወታደራዊ አባል · ACTIVE DUTY',
+    badgeRibbonEn: 'MILITARY PERSONNEL · ACTIVE DUTY',
+    idLabelAm: 'ወታደራዊ ቁጥር',
+    idLabelEn: 'MILITARY ID',
+    roleLabelAm: 'ማዕረግ / Rank',
+    roleLabelEn: 'Rank / ማዕረግ',
+    isCivilian: false,
+    isPeacekeeping: false,
+    radialTint: 'rgba(255,255,255,0.08)',
+    sealLabel: 'ENDF-HR',
+    cardBgHex: '#1B6B3A',
+    titleColorHex: '#FFFFFF',
+    cardTextLight: true,
+  },
+  'Command Staff': {
+    headerHex: '#0D3B1F',
+    accentHex: '#F5C542',
+    ribbonBgHex: '#082915',
+    ribbonTextClass: 'text-[#F5C542]',
+    titleAm: 'የኢትዮጵያ የመከላከያ ሠራዊት መታወቂያ',
+    titleEn: 'ENDF COMMAND & STAFF ID CARD',
+    badgeTitleAm: 'የኢትዮጵያ የመከላከያ ሠራዊት የደረት ባጅ',
+    badgeTitleEn: 'COMMAND STAFF SECURITY BADGE',
+    badgeRibbonAm: 'ከፍተኛ አዛዥ · COMMAND STAFF',
+    badgeRibbonEn: 'COMMAND STAFF · ALL ACCESS',
+    idLabelAm: 'ወታደራዊ ቁጥር',
+    idLabelEn: 'MILITARY ID',
+    roleLabelAm: 'ማዕረግ / Rank',
+    roleLabelEn: 'Rank / ማዕረግ',
+    isCivilian: false,
+    isPeacekeeping: false,
+    radialTint: 'rgba(255,255,255,0.07)',
+    sealLabel: 'ENDF-HQ',
+    cardBgHex: '#155730',
+    titleColorHex: '#FFFFFF',
+    cardTextLight: true,
+  },
+  'Air Force': {
+    headerHex: '#0369A1',
+    accentHex: '#FFFFFF',
+    ribbonBgHex: '#075985',
+    ribbonTextClass: 'text-white',
+    titleAm: 'የኢትዮጵያ የመከላከያ ሠራዊት መታወቂያ',
+    titleEn: 'ETHIOPIAN AIR FORCE ID CARD',
+    badgeTitleAm: 'የኢትዮጵያ የመከላከያ ሠራዊት የደረት ባጅ',
+    badgeTitleEn: 'AIR FORCE SECURITY BADGE',
+    badgeRibbonAm: 'የአየር ሃይል ሠራዊት · AIR FORCE',
+    badgeRibbonEn: 'ETHIOPIAN AIR FORCE',
+    idLabelAm: 'ወታደራዊ ቁጥር',
+    idLabelEn: 'MILITARY ID',
+    roleLabelAm: 'ማዕረግ / Rank',
+    roleLabelEn: 'Rank / ማዕረግ',
+    isCivilian: false,
+    isPeacekeeping: false,
+    radialTint: 'rgba(255,255,255,0.12)',
+    sealLabel: 'ENDF-AF',
+    cardBgHex: '#0284C7',
+    titleColorHex: '#FFFFFF',
+    cardTextLight: true,
+  },
+  Navy: {
+    headerHex: '#1E3A8A',
+    accentHex: '#FFFFFF',
+    ribbonBgHex: '#172554',
+    ribbonTextClass: 'text-white',
+    titleAm: 'የኢትዮጵያ የመከላከያ ሠራዊት መታወቂያ',
+    titleEn: 'ETHIOPIAN NAVY ID CARD',
+    badgeTitleAm: 'የኢትዮጵያ የመከላከያ ሠራዊት የደረት ባጅ',
+    badgeTitleEn: 'NAVY SECURITY BADGE',
+    badgeRibbonAm: 'የባህር ሃይል ሠራዊት · NAVY',
+    badgeRibbonEn: 'ETHIOPIAN NAVY',
+    idLabelAm: 'ወታደራዊ ቁጥር',
+    idLabelEn: 'MILITARY ID',
+    roleLabelAm: 'ማዕረግ / Rank',
+    roleLabelEn: 'Rank / ማዕረግ',
+    isCivilian: false,
+    isPeacekeeping: false,
+    radialTint: 'rgba(255,255,255,0.10)',
+    sealLabel: 'ENDF-NV',
+    cardBgHex: '#1D4ED8',
+    titleColorHex: '#FFFFFF',
+    cardTextLight: true,
+  },
+  'Commando & Airborne': {
+    headerHex: '#7F1D1D',
+    accentHex: '#FFFFFF',
+    ribbonBgHex: '#5C1111',
+    ribbonTextClass: 'text-white',
+    titleAm: 'የኢትዮጵያ የመከላከያ ሠራዊት መታወቂያ',
+    titleEn: 'COMMANDO & AIRBORNE ID CARD',
+    badgeTitleAm: 'የኢትዮጵያ የመከላከያ ሠራዊት የደረት ባጅ',
+    badgeTitleEn: 'COMMANDO & AIRBORNE BADGE',
+    badgeRibbonAm: 'ኮማንዶና አየር ወለድ · COMMANDO',
+    badgeRibbonEn: 'COMMANDO & AIRBORNE',
+    idLabelAm: 'ወታደራዊ ቁጥር',
+    idLabelEn: 'MILITARY ID',
+    roleLabelAm: 'ማዕረግ / Rank',
+    roleLabelEn: 'Rank / ማዕረግ',
+    isCivilian: false,
+    isPeacekeeping: false,
+    radialTint: 'rgba(255,255,255,0.10)',
+    sealLabel: 'ENDF-CA',
+    cardBgHex: '#B91C1C',
+    titleColorHex: '#FFFFFF',
+    cardTextLight: true,
+  },
+  Reserve: {
+    headerHex: '#334155',
+    accentHex: '#E2E8F0',
+    ribbonBgHex: '#1E293B',
+    ribbonTextClass: 'text-slate-100',
+    titleAm: 'የተጠባባቂ ሰራዊት መታወቂያ',
+    titleEn: 'ENDF RESERVE FORCE ID',
+    badgeTitleAm: 'የተጠባባቂ ሰራዊት ባጅ',
+    badgeTitleEn: 'RESERVE SECURITY BADGE',
+    badgeRibbonAm: 'ተጠባባቂ · RESERVE FORCE',
+    badgeRibbonEn: 'RESERVE FORCE',
+    idLabelAm: 'ወታደራዊ ቁጥር',
+    idLabelEn: 'MILITARY ID',
+    roleLabelAm: 'ማዕረግ / Rank',
+    roleLabelEn: 'Rank / ማዕረግ',
+    isCivilian: false,
+    isPeacekeeping: false,
+    radialTint: 'rgba(51,65,85,0.06)',
+    sealLabel: 'ENDF-RES',
+  },
+  Veteran: {
+    headerHex: '#78350F',
+    accentHex: '#FDE68A',
+    ribbonBgHex: '#451A03',
+    ribbonTextClass: 'text-amber-200',
+    titleAm: 'የጡረተኛ / ቬተራን መታወቂያ',
+    titleEn: 'ENDF VETERAN CREDENTIAL',
+    badgeTitleAm: 'የቬተራን የክብር ባጅ',
+    badgeTitleEn: 'VETERAN HONOR BADGE',
+    badgeRibbonAm: 'ቬተራን · RETIRED VETERAN',
+    badgeRibbonEn: 'RETIRED VETERAN',
+    idLabelAm: 'ወታደራዊ ቁጥር',
+    idLabelEn: 'SERVICE ID',
+    roleLabelAm: 'የቀድሞ ማዕረግ / Rank',
+    roleLabelEn: 'Former Rank',
+    isCivilian: false,
+    isPeacekeeping: false,
+    radialTint: 'rgba(120,53,15,0.06)',
+    sealLabel: 'ENDF-VET',
+  },
+  'Defense Civilian': {
+    headerHex: '#374151',
+    accentHex: '#FFFFFF',
+    ribbonBgHex: '#1F2937',
+    ribbonTextClass: 'text-white',
+    titleAm: 'የኢትዮጵያ የመከላከያ ሠራዊት መታወቂያ',
+    titleEn: 'DEFENSE PERMANENT CIVILIAN ID',
+    badgeTitleAm: 'የመከላከያ ሲቪል ቋሚ ሰራተኛ ባጅ',
+    badgeTitleEn: 'DEFENSE CIVILIAN STAFF BADGE',
+    badgeRibbonAm: 'ሲቪል ቋሚ ሰራተኛ · CIVILIAN STAFF',
+    badgeRibbonEn: 'PERMANENT CIVILIAN STAFF',
+    idLabelAm: 'የሰራተኛ መለያ',
+    idLabelEn: 'EMPLOYEE ID',
+    roleLabelAm: 'የቅጥር ሁኔታ / ደረጃ',
+    roleLabelEn: 'Status & Grade',
+    isCivilian: true,
+    isPeacekeeping: false,
+    radialTint: 'rgba(255,255,255,0.10)',
+    sealLabel: 'MOD-CIV',
+    cardBgHex: '#4B5563',
+    titleColorHex: '#FFFFFF',
+    cardTextLight: true,
+  },
+  'Peacekeeping Military': {
+    headerHex: '#0369A1',
+    accentHex: '#FDE047',
+    ribbonBgHex: '#0C4A6E',
+    ribbonTextClass: 'text-[#FDE047]',
+    titleAm: 'የሰላም ማስከበር መታወቂያ · ሚሊተሪ',
+    titleEn: 'PEACEKEEPING MISSION ID · MILITARY',
+    badgeTitleAm: 'የሰላም ማስከበር ሚሊተሪ ባጅ',
+    badgeTitleEn: 'PEACEKEEPING MILITARY BADGE',
+    badgeRibbonAm: 'ሰላም ማስከበር · ሚሊተሪ (MILITARY)',
+    badgeRibbonEn: 'PEACEKEEPING · MILITARY CONTINGENT',
+    idLabelAm: 'ወታደራዊ ቁጥር',
+    idLabelEn: 'MILITARY ID',
+    roleLabelAm: 'ማዕረግ / Rank',
+    roleLabelEn: 'Rank / ማዕረግ',
+    isCivilian: false,
+    isPeacekeeping: true,
+    radialTint: 'rgba(3,105,161,0.09)',
+    sealLabel: 'ENDF-PKM',
+  },
+  'Peacekeeping Civilian': {
+    headerHex: '#0E7490',
+    accentHex: '#BAE6FD',
+    ribbonBgHex: '#155E75',
+    ribbonTextClass: 'text-sky-100',
+    titleAm: 'የሰላም ማስከበር መታወቂያ · ሲቪል',
+    titleEn: 'PEACEKEEPING MISSION ID · CIVILIAN',
+    badgeTitleAm: 'የሰላም ማስከበር ሲቪል ባጅ',
+    badgeTitleEn: 'PEACEKEEPING CIVILIAN BADGE',
+    badgeRibbonAm: 'ሰላም ማስከበር · ሲቪል (CIVILIAN)',
+    badgeRibbonEn: 'PEACEKEEPING · CIVILIAN STAFF',
+    idLabelAm: 'የሰራተኛ መለያ',
+    idLabelEn: 'CIVILIAN ID',
+    roleLabelAm: 'የሲቪል ምድብ / ደረጃ',
+    roleLabelEn: 'Civilian Role / Grade',
+    isCivilian: true,
+    isPeacekeeping: true,
+    radialTint: 'rgba(14,116,144,0.09)',
+    sealLabel: 'ENDF-PKC',
+  },
 };
 
 export function credentialStatusLabel(status: CredentialCardStatus, lang: Language): string {
@@ -311,19 +561,12 @@ export function QrMatrixBarcode({ value, size = 66 }: { value: string; size?: nu
  */
 function FdreEmblemSvg({ className = 'h-9 w-9' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 100 100" className={className} role="img" aria-label="FDRE Coat of Arms">
-      <circle cx="50" cy="50" r="47" fill="#0F47AF" stroke="#FCDD09" strokeWidth="2.5" />
-      <g stroke="#FCDD09" strokeWidth="2.5" strokeLinecap="round" fill="none">
-        {/* Five Golden Pentagram Rays & Star */}
-        <polygon points="50,15 59,41 86,41 64,57 72,83 50,67 28,83 36,57 14,41 41,41" />
-        <line x1="50" y1="8" x2="50" y2="21" />
-        <line x1="90" y1="37" x2="78" y2="41" />
-        <line x1="10" y1="37" x2="22" y2="41" />
-        <line x1="75" y1="87" x2="67" y2="76" />
-        <line x1="25" y1="87" x2="33" y2="76" />
-      </g>
-      <circle cx="50" cy="52" r="9" fill="#0F47AF" stroke="#FCDD09" strokeWidth="2" />
-    </svg>
+    <img
+      src={FDRE_EMBLEM_IMAGE}
+      alt="FDRE Emblem"
+      referrerPolicy="no-referrer"
+      className={`${className} rounded-full object-contain shrink-0`}
+    />
   );
 }
 
@@ -401,37 +644,58 @@ export function MilitaryIdCardSheet({
 }) {
   const isInvalid = card.status === 'Suspended' || card.status === 'Revoked' || card.status === 'Lost';
   const catLabel = ID_CATEGORY_LABELS[card.cardCategory];
+  const theme = ID_CATEGORY_THEMES[card.cardCategory] ?? ID_CATEGORY_THEMES['Active Duty'];
+  const isLightInk = Boolean(theme.cardTextLight);
+  const labelInk = isLightInk ? 'text-white/80' : 'text-slate-500';
+  const primaryInk = isLightInk ? 'text-white' : 'text-slate-900';
+  const secondaryInk = isLightInk ? 'text-white/95' : 'text-slate-800';
+  const mutedInk = isLightInk ? 'text-white/75' : 'text-slate-500';
+  const titleColor = theme.titleColorHex ?? theme.accentHex;
+  const qrPayload = `ENDF-${card.cardCategory}|NO:${card.cardNumber}|ID:${card.militaryId}|MIS:${card.missionCode || 'HQ'}|EXP:${card.expiryDate}|CODE:${card.barcodeValue}`;
 
   return (
     <div className="flex flex-wrap gap-5 items-start">
       {(side === 'front' || side === 'both') && (
         <div data-pdf-block className="w-full max-w-[475px] grow basis-[440px] min-w-0 space-y-1.5">
-          <div className="text-[11px] font-medium text-slate-500 flex items-center justify-between">
-            <span>{t(lang, 'ፊት ለፊት (Front Side · CR-80)', 'Front Side (ISO CR-80)')}</span>
+          <div className="text-[11px] font-medium text-slate-500 flex items-center justify-between gap-2">
+            <span>
+              {t(lang, 'ፊት ለፊት · CR-80', 'Front Side · ISO CR-80')} ({lang === 'am' ? catLabel.am : catLabel.en})
+            </span>
             <span className="font-mono tabular-nums text-slate-400">{card.cardNumber}</span>
           </div>
 
           <div
-            className="relative w-full max-w-[475px] min-h-[298px] bg-white border border-slate-300 shadow-sm flex flex-col justify-between select-none"
+            className={`relative w-full max-w-[475px] min-h-[298px] border shadow-sm flex flex-col justify-between select-none ${
+              isLightInk ? 'text-white' : 'border-slate-300 bg-white'
+            }`}
             style={{
-              backgroundImage:
-                'radial-gradient(circle at 85% 22%, rgba(27,67,50,0.06) 0%, transparent 55%), repeating-linear-gradient(135deg, rgba(15,23,42,0.018) 0px, rgba(15,23,42,0.018) 1px, transparent 1px, transparent 7px)',
+              borderColor: isLightInk ? theme.headerHex : undefined,
+              backgroundColor: theme.cardBgHex ?? '#FFFFFF',
+              backgroundImage: isLightInk
+                ? `radial-gradient(circle at 85% 22%, ${theme.radialTint} 0%, transparent 55%), repeating-linear-gradient(135deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.04) 1px, transparent 1px, transparent 7px)`
+                : `radial-gradient(circle at 85% 22%, ${theme.radialTint} 0%, transparent 55%), repeating-linear-gradient(135deg, rgba(15,23,42,0.018) 0px, rgba(15,23,42,0.018) 1px, transparent 1px, transparent 7px)`,
             }}
           >
             <div>
-              <div className="bg-[#1B4332] text-white px-3 py-1.5 flex items-center justify-between gap-2">
+              <div
+                className="text-white px-3 py-1.5 flex items-center justify-between gap-2"
+                style={{ backgroundColor: theme.headerHex }}
+              >
                 <div className="shrink-0">
                   <FdreEmblemSvg className="h-9 w-9 drop-shadow-xs" />
                 </div>
                 <div className="flex-1 min-w-0 text-center">
-                  <div className="text-[9.5px] font-bold tracking-tight text-white leading-tight break-words">
+                  <div className="text-[8.5px] font-semibold tracking-tight text-white/95 leading-tight break-words">
                     የኢትዮጵያ ፌዴራላዊ ዲሞክራሲያዊ ሪፐብሊክ · የሀገር መከላከያ ሚኒስቴር
                   </div>
-                  <div className="text-[9.5px] font-bold text-[#F3D287] leading-tight mt-0.5 break-words">
-                    የመከላከያ ሠራዊት መታወቂያ · {catLabel.am}
+                  <div
+                    className="text-[10.5px] font-bold leading-tight mt-0.5 break-words"
+                    style={{ color: titleColor }}
+                  >
+                    {theme.titleAm}
                   </div>
-                  <div className="text-[7.5px] font-mono font-medium text-emerald-100/90 tracking-wider leading-tight break-words">
-                    ETHIOPIAN NATIONAL DEFENSE FORCE · {catLabel.en}
+                  <div className="text-[7.5px] font-mono font-medium text-white/90 tracking-wider leading-tight break-words">
+                    {theme.titleEn}
                   </div>
                 </div>
                 <img
@@ -441,11 +705,24 @@ export function MilitaryIdCardSheet({
                   className="h-10 w-10 object-contain shrink-0 drop-shadow-xs"
                 />
               </div>
-              <div className="grid grid-cols-3 h-[3px]">
-                <div className="bg-[#078930]" />
-                <div className="bg-[#FCDD09]" />
-                <div className="bg-[#DA121A]" />
-              </div>
+              {theme.isPeacekeeping ? (
+                <div
+                  className="px-3 py-0.5 flex items-center justify-between text-[8px] font-mono font-bold tracking-wider uppercase"
+                  style={{ backgroundColor: theme.ribbonBgHex, color: theme.accentHex }}
+                >
+                  <span>
+                    ★ {card.missionCode || 'PKO'} ·{' '}
+                    {card.contingentLabel || (theme.isCivilian ? 'ETH-CIV' : 'ETH-BATT')}
+                  </span>
+                  <span>{theme.isCivilian ? 'CIVILIAN / ሲቪል' : 'MILITARY / ሚሊተሪ'}</span>
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 h-[3px]">
+                  <div className="bg-[#078930]" />
+                  <div className="bg-[#FCDD09]" />
+                  <div className="bg-[#DA121A]" />
+                </div>
+              )}
             </div>
 
             <div className="px-3.5 py-2 flex gap-3.5 items-stretch flex-1 min-h-0">
@@ -456,8 +733,14 @@ export function MilitaryIdCardSheet({
                     alt={card.fullNameEn}
                     className="w-[88px] h-[104px]"
                   />
-                  <div className="mt-1 flex items-center justify-between border border-slate-300 bg-slate-50 px-1.5 py-0.5">
-                    <span className="text-[8px] font-medium text-slate-500">
+                  <div
+                    className={`mt-1 flex items-center justify-between border px-1.5 py-0.5 ${
+                      isLightInk
+                        ? 'border-white/35 bg-white text-slate-900'
+                        : 'border-slate-300 bg-slate-50'
+                    }`}
+                  >
+                    <span className="text-[8px] font-semibold text-slate-600">
                       {t(lang, 'ደም', 'BLOOD')}
                     </span>
                     <span className="text-[11px] font-mono font-bold text-red-700 tabular-nums">
@@ -465,11 +748,26 @@ export function MilitaryIdCardSheet({
                     </span>
                   </div>
                 </div>
-                <div className="border border-[#1B4332]/30 bg-emerald-950/[0.04] px-1.5 py-0.5 text-center">
-                  <div className="text-[7.5px] text-slate-500 leading-none">
-                    {t(lang, 'ወታደራዊ ቁጥር', 'MILITARY ID')}
+                <div
+                  className={`border px-1.5 py-0.5 text-center ${
+                    isLightInk ? 'border-white/40 bg-black/20' : ''
+                  }`}
+                  style={
+                    !isLightInk
+                      ? {
+                          borderColor: `${theme.headerHex}4D`,
+                          backgroundColor: `${theme.headerHex}0D`,
+                        }
+                      : undefined
+                  }
+                >
+                  <div className={`text-[7px] leading-none ${isLightInk ? 'text-white/85' : 'text-slate-500'}`}>
+                    {t(lang, theme.idLabelAm, theme.idLabelEn)}
                   </div>
-                  <div className="text-[10.5px] font-mono font-bold text-[#1B4332] tabular-nums mt-0.5 truncate">
+                  <div
+                    className="text-[10px] font-mono font-bold tabular-nums mt-0.5 truncate"
+                    style={{ color: isLightInk ? '#FFFFFF' : theme.headerHex }}
+                  >
                     {card.militaryId}
                   </div>
                 </div>
@@ -478,80 +776,102 @@ export function MilitaryIdCardSheet({
               <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
                 <div className="space-y-1">
                   <div>
-                    <div className="text-[8.5px] text-slate-500">
-                      {t(lang, 'ማዕረግ / Rank', 'Rank / ማዕረግ')}
+                    <div className={`text-[8px] ${labelInk}`}>
+                      {t(lang, theme.roleLabelAm, theme.roleLabelEn)}
                     </div>
-                    <div className="text-[11px] font-bold text-[#1B4332] leading-tight break-words">
-                      {card.rankAm} <span className="font-normal text-slate-500">·</span>{' '}
-                      <span className="text-[10px] font-semibold text-slate-800">{card.rankEn}</span>
+                    <div
+                      className="text-[10.5px] font-bold leading-tight break-words"
+                      style={{ color: isLightInk ? '#FDE047' : theme.headerHex }}
+                    >
+                      {card.rankAm}{' '}
+                      <span className={`font-normal ${isLightInk ? 'text-white/50' : 'text-slate-400'}`}>·</span>{' '}
+                      <span className={`text-[9.5px] font-semibold ${secondaryInk}`}>
+                        {card.employeeGrade || card.rankEn}
+                      </span>
                     </div>
                   </div>
 
                   <div>
-                    <div className="text-[8.5px] text-slate-500">
+                    <div className={`text-[8px] ${labelInk}`}>
                       {t(lang, 'ሙሉ ስም / Full Name', 'Full Name / ሙሉ ስም')}
                     </div>
-                    <div className="text-[12px] font-bold text-slate-900 leading-tight break-words">
+                    <div className={`text-[12px] font-bold leading-tight break-words ${primaryInk}`}>
                       {card.fullNameAm}
                     </div>
-                    <div className="text-[10px] font-medium text-slate-700 leading-tight break-words">
+                    <div className={`text-[10px] font-medium leading-tight break-words ${secondaryInk}`}>
                       {card.fullNameEn}
                     </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 pt-0.5">
                     <div className="min-w-0">
-                      <div className="text-[8px] text-slate-500">
-                        {t(lang, 'ዕዝ / ክፍል', 'Command / Unit')}
+                      <div className={`text-[8px] ${labelInk}`}>
+                        {theme.isCivilian
+                          ? t(lang, 'የስራ ክፍል / Department', 'Department / Unit')
+                          : t(lang, 'ዕዝ / ክፍል', 'Command / Unit')}
                       </div>
-                      <div className="text-[9.5px] font-semibold text-slate-800 leading-tight break-words">
+                      <div className={`text-[9px] font-semibold leading-tight break-words ${secondaryInk}`}>
                         {lang === 'am' ? card.unitNameAm : card.unitNameEn}
                       </div>
                     </div>
                     <div className="min-w-0">
-                      <div className="text-[8px] text-slate-500">
-                        {t(lang, 'ሚስጥር ደረጃ', 'Clearance')}
+                      <div className={`text-[8px] ${labelInk}`}>
+                        {theme.isPeacekeeping
+                          ? t(lang, 'ተልዕኮ / Mission', 'Mission')
+                          : t(lang, 'ሚስጥር ደረጃ', 'Clearance')}
                       </div>
-                      <div className="text-[9.5px] font-mono font-semibold text-slate-900 leading-tight break-words">
-                        {card.clearanceLevel}
+                      <div className={`text-[9px] font-mono font-semibold leading-tight break-words ${primaryInk}`}>
+                        {theme.isPeacekeeping
+                          ? card.missionCode || 'UN / AU'
+                          : card.clearanceLevel}
                       </div>
                     </div>
                   </div>
 
                   <div>
-                    <div className="text-[8px] text-slate-500">
+                    <div className={`text-[8px] ${labelInk}`}>
                       {t(lang, 'የስራ መደብ / Position', 'Assignment / Position')}
                     </div>
-                    <div className="text-[9.5px] font-medium text-slate-800 leading-tight break-words">
+                    <div className={`text-[9.5px] font-medium leading-tight break-words ${secondaryInk}`}>
                       {lang === 'am' ? card.positionAm : card.positionEn}
                     </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-1.5 border-t border-slate-200 pt-1.5 mt-1">
+                <div
+                  className={`grid grid-cols-3 gap-1.5 border-t pt-1.5 mt-1 ${
+                    isLightInk ? 'border-white/25' : 'border-slate-200'
+                  }`}
+                >
                   <div>
-                    <div className="text-[7.5px] text-slate-500">
+                    <div className={`text-[7.5px] ${labelInk}`}>
                       {t(lang, 'የተሰጠበት ቀን', 'Issued')}
                     </div>
-                    <div className="text-[8.5px] font-mono font-semibold text-slate-900 tabular-nums leading-tight">
+                    <div className={`text-[8.5px] font-mono font-semibold tabular-nums leading-tight ${primaryInk}`}>
                       <div>{formatEcShort(card.issueDate)}</div>
-                      <div className="text-[7.5px] text-slate-500">{formatGcShort(card.issueDate)}</div>
+                      <div className={`text-[7.5px] ${mutedInk}`}>{formatGcShort(card.issueDate)}</div>
                     </div>
                   </div>
                   <div>
-                    <div className="text-[7.5px] text-slate-500">
+                    <div className={`text-[7.5px] ${labelInk}`}>
                       {t(lang, 'የሚያበቃበት ቀን', 'Expires')}
                     </div>
-                    <div className="text-[8.5px] font-mono font-semibold text-slate-900 tabular-nums leading-tight">
+                    <div className={`text-[8.5px] font-mono font-semibold tabular-nums leading-tight ${primaryInk}`}>
                       <div>{formatEcShort(card.expiryDate)}</div>
-                      <div className="text-[7.5px] text-slate-500">{formatGcShort(card.expiryDate)}</div>
+                      <div className={`text-[7.5px] ${mutedInk}`}>{formatGcShort(card.expiryDate)}</div>
                     </div>
                   </div>
                   <div className="text-right">
-                    <div className="text-[7.5px] text-slate-500">{t(lang, 'ሁኔታ', 'Status')}</div>
+                    <div className={`text-[7.5px] ${labelInk}`}>{t(lang, 'ሁኔታ', 'Status')}</div>
                     <div
                       className={`text-[8.5px] font-semibold leading-tight ${
-                        card.status === 'Active'
+                        isLightInk
+                          ? card.status === 'Active'
+                            ? 'text-[#FDE047]'
+                            : card.status === 'Expiring Soon'
+                            ? 'text-amber-100'
+                            : 'bg-white/90 text-red-800 px-1 inline-block rounded-[2px]'
+                          : card.status === 'Active'
                           ? 'text-emerald-700'
                           : card.status === 'Expiring Soon'
                           ? 'text-amber-700'
@@ -581,44 +901,76 @@ export function MilitaryIdCardSheet({
             <span className="font-mono tabular-nums text-slate-400">ISO/IEC 15417</span>
           </div>
 
-          <div className="relative w-full max-w-[475px] min-h-[298px] bg-slate-50 border border-slate-300 shadow-sm flex flex-col justify-between select-none">
+          <div
+            className={`relative w-full max-w-[475px] min-h-[298px] border shadow-sm flex flex-col justify-between select-none ${
+              isLightInk ? 'text-white' : 'border-slate-300 bg-slate-50'
+            }`}
+            style={{
+              borderColor: isLightInk ? theme.headerHex : undefined,
+              backgroundColor: isLightInk ? theme.cardBgHex : undefined,
+              backgroundImage: isLightInk
+                ? `radial-gradient(circle at 18% 80%, ${theme.radialTint} 0%, transparent 55%), repeating-linear-gradient(135deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.04) 1px, transparent 1px, transparent 7px)`
+                : undefined,
+            }}
+          >
             <div>
-              <div className="h-5 bg-slate-900 flex items-center justify-between px-3.5 text-[8px] font-mono text-slate-300 tracking-wider">
-                <span>ENDF SOVEREIGN CREDENTIAL SYSTEM</span>
+              <div
+                className="h-5 flex items-center justify-between px-3.5 text-[8px] font-mono text-white tracking-wider"
+                style={{ backgroundColor: theme.ribbonBgHex }}
+              >
+                <span>{theme.badgeTitleEn}</span>
                 <span>{card.nationalId}</span>
               </div>
-              <div className="h-[2px] bg-[#B48A3E]" />
+              <div className="h-[2.5px]" style={{ backgroundColor: theme.accentHex }} />
             </div>
 
             <div className="px-3.5 py-2 flex-1 flex flex-col justify-between gap-1.5 min-h-0">
-              <div className="grid grid-cols-12 gap-2.5 items-start">
-                <div className="col-span-9 space-y-1">
-                  <div className="text-[8.5px] leading-snug text-slate-700 font-medium">
-                    ይህ መታወቂያ ካርድ የኢትዮጵያ መከላከያ ሰራዊት ንብረት ነው። ካገኙት በአቅራቢያው ለሚገኝ ወታደራዊ ፖሊስ ወይም ለመከላከያ ተቋም ያስረክቡ።
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className={`text-[8.5px] leading-snug font-medium ${isLightInk ? 'text-white/95' : 'text-slate-700'}`}>
+                    {theme.isPeacekeeping
+                      ? 'ይህ መታወቂያ ካርድ ለኢትዮጵያ መከላከያ የሰላም ማስከበር ተልዕኮ የተሰጠ ኦፊሴላዊ ሰነድ ነው። ካገኙት ለሰላም ማስከበር ማዕከል ወይም ለወታደራዊ ፖሊስ ያስረክቡ።'
+                      : theme.isCivilian
+                      ? 'ይህ መታወቂያ ካርድ የሀገር መከላከያ ሚኒስቴር ሲቪል ቋሚ ሰራተኛ ንብረት ነው። ካገኙት ለመከላከያ ሰው ሃብት ዋና መምሪያ ያስረክቡ።'
+                      : 'ይህ መታወቂያ ካርድ የኢትዮጵያ መከላከያ ሰራዊት ንብረት ነው። ካገኙት በአቅራቢያው ለሚገኝ ወታደራዊ ፖሊስ ወይም ለመከላከያ ተቋም ያስረክቡ።'}
                   </div>
-                  <div className="text-[7.5px] leading-snug text-slate-500">
-                    PROPERTY OF THE MINISTRY OF NATIONAL DEFENSE. IF FOUND, RETURN TO NEAREST MILITARY POLICE STATION OR COMMAND HQ.
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200 text-[8.5px]">
-                    <div>
-                      <span className="text-slate-500">{t(lang, 'የአደጋ ጊዜ ተጠሪ', 'Emergency')}: </span>
-                      <span className="font-semibold text-slate-900">{card.emergencyContactName}</span>
+                  {theme.isPeacekeeping && (card.missionNameAm || card.missionNameEn) && (
+                    <div className="text-[8px] font-semibold px-2 py-0.5 border border-sky-200 bg-sky-50 text-sky-900">
+                      {lang === 'am' ? card.missionNameAm : card.missionNameEn}
                     </div>
-                    <div className="font-mono tabular-nums text-slate-800">
+                  )}
+                  <div
+                    className={`grid grid-cols-2 gap-2 pt-1 border-t text-[8.5px] ${
+                      isLightInk ? 'border-white/25' : 'border-slate-200'
+                    }`}
+                  >
+                    <div>
+                      <span className={labelInk}>{t(lang, 'የአደጋ ጊዜ ተጠሪ', 'Emergency')}: </span>
+                      <span className={`font-semibold ${primaryInk}`}>{card.emergencyContactName}</span>
+                    </div>
+                    <div className={`font-mono tabular-nums ${secondaryInk}`}>
                       {card.emergencyContactPhone}
                     </div>
                   </div>
+                  {card.badgeAccessZone && (
+                    <div className={`text-[8px] font-mono ${labelInk}`}>
+                      {t(lang, 'የመግቢያ ቀጣና', 'ACCESS ZONE')}:{' '}
+                      <span className={`font-bold ${primaryInk}`}>{card.badgeAccessZone}</span>
+                    </div>
+                  )}
                 </div>
-                <div className="col-span-3 flex flex-col items-center justify-center text-center">
-                  <OfficialSealSvg label="ENDF-HR" />
-                  <div className="text-[7px] text-slate-500 leading-tight mt-0.5">
+                <div className="shrink-0 flex flex-col items-center justify-center text-center gap-1">
+                  <div className={isLightInk ? 'bg-white p-1 rounded-[2px] shadow-xs' : ''}>
+                    <QrMatrixBarcode value={qrPayload} size={58} />
+                  </div>
+                  <div className={`text-[6.5px] leading-tight max-w-[78px] ${labelInk}`}>
                     {t(lang, card.issuingAuthorityAm, card.issuingAuthorityEn)}
                   </div>
                 </div>
               </div>
 
-              <div className="pt-0.5">
-                <Code128Barcode value={card.barcodeValue} height={36} showText />
+              <div className={`pt-0.5 ${isLightInk ? 'bg-white px-2 py-1 rounded-[2px] shadow-xs' : ''}`}>
+                <Code128Barcode value={card.barcodeValue} height={34} showText />
               </div>
             </div>
 
@@ -627,6 +979,270 @@ export function MilitaryIdCardSheet({
                 {card.status.toUpperCase()} — {lang === 'am' ? card.statusReasonAm || 'አይሰራም' : card.statusReasonEn || 'INVALIDATED'}
               </div>
             )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Vertical Wearable Lanyard Security Badge (ባጅ)
+ * Supports Defense Permanent Civilian, Peacekeeping Military, Peacekeeping Civilian & Active Military.
+ */
+export function SecurityBadgeSheet({
+  card,
+  lang,
+  side = 'both',
+}: {
+  card: MilitaryIdCard;
+  lang: Language;
+  side?: 'front' | 'back' | 'both';
+}) {
+  const isInvalid = card.status === 'Suspended' || card.status === 'Revoked' || card.status === 'Lost';
+  const theme = ID_CATEGORY_THEMES[card.cardCategory] ?? ID_CATEGORY_THEMES['Active Duty'];
+  const badgeNo = card.badgeNumber || `BDG-${card.cardNumber.replace(/^ENDF-/, '')}`;
+  const accessZone =
+    card.badgeAccessZone ||
+    (theme.isPeacekeeping
+      ? `${card.missionCode || 'MISSION'} · COMPOUND ZONE A`
+      : theme.isCivilian
+      ? 'HQ · CIVILIAN STAFF ZONE'
+      : 'COMMAND · RESTRICTED ZONE A');
+  const qrPayload = `ENDF-BADGE|NO:${badgeNo}|ID:${card.militaryId}|CAT:${card.cardCategory}|ZONE:${accessZone}|EXP:${card.expiryDate}|CODE:${card.barcodeValue}`;
+
+  return (
+    <div className="flex flex-wrap gap-6 items-start">
+      {/* BADGE FRONT (Portrait CR-80 Lanyard Format) */}
+      {(side === 'front' || side === 'both') && (
+        <div data-pdf-block className="w-full max-w-[306px] grow basis-[278px] min-w-0 space-y-1.5">
+          <div className="text-[11px] font-medium text-slate-500 flex items-center justify-between">
+            <span>{t(lang, 'የደረት ባጅ · ፊት ለፊት', 'Wearable Badge · Front')}</span>
+            <span className="font-mono text-slate-400">{badgeNo}</span>
+          </div>
+
+          <div className="relative w-full max-w-[306px] min-h-[472px] bg-white border-2 border-slate-300 shadow-md rounded-[12px] flex flex-col justify-between select-none overflow-hidden">
+            {/* Top Header Band with Punched Lanyard Slot */}
+            <div style={{ backgroundColor: theme.headerHex }} className="text-white pt-2 pb-3 px-3">
+              {/* Lanyard slot hole */}
+              <div className="flex justify-center mb-2">
+                <div className="w-12 h-2.5 rounded-full bg-slate-200 border border-slate-400 shadow-inner" />
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <FdreEmblemSvg className="h-9 w-9 shrink-0 drop-shadow-xs" />
+                <div className="flex-1 min-w-0 text-center">
+                  <div className="text-[7.5px] font-semibold tracking-tight text-white/90 leading-tight">
+                    የኢፌዴሪ መከላከያ ሚኒስቴር
+                  </div>
+                  <div
+                    className="text-[9.5px] font-bold leading-tight mt-0.5 break-words"
+                    style={{ color: theme.titleColorHex ?? theme.accentHex }}
+                  >
+                    {theme.badgeTitleAm}
+                  </div>
+                  <div className="text-[7px] font-mono tracking-wider text-white/85 uppercase">
+                    {theme.badgeTitleEn}
+                  </div>
+                </div>
+                <img
+                  src={ENDF_CREST_TRANSPARENT}
+                  alt="ENDF Crest"
+                  referrerPolicy="no-referrer"
+                  className="h-9 w-9 object-contain shrink-0 drop-shadow-xs"
+                />
+              </div>
+            </div>
+
+            {/* Bold Classification Ribbon */}
+            <div
+              className={`px-3 py-1.5 text-center text-[9px] font-bold tracking-wider uppercase ${theme.ribbonTextClass}`}
+              style={{ backgroundColor: theme.ribbonBgHex }}
+            >
+              {theme.isPeacekeeping ? '★ ' : ''}
+              {lang === 'am' ? theme.badgeRibbonAm : theme.badgeRibbonEn}
+            </div>
+
+            {/* Badge Body */}
+            <div className="px-4 py-3 flex-1 flex flex-col items-center text-center justify-between gap-2.5">
+              {/* Large Prominent Portrait */}
+              <div className="relative">
+                <CardPhoto
+                  src={card.photoUrl}
+                  alt={card.fullNameEn}
+                  className="w-[104px] h-[120px] rounded-[4px] border-2 shadow-sm"
+                />
+                <div
+                  className="mt-1 px-2 py-0.5 text-[9px] font-mono font-bold text-white rounded-[2px]"
+                  style={{ backgroundColor: theme.headerHex }}
+                >
+                  {card.militaryId}
+                </div>
+              </div>
+
+              {/* Name & Role */}
+              <div className="w-full space-y-0.5">
+                <div className="text-[13px] font-bold text-slate-900 leading-tight break-words">
+                  {card.fullNameAm}
+                </div>
+                <div className="text-[10.5px] font-medium text-slate-600 leading-tight break-words">
+                  {card.fullNameEn}
+                </div>
+                <div
+                  className="pt-1 text-[10px] font-bold leading-tight break-words"
+                  style={{ color: theme.headerHex }}
+                >
+                  {card.rankAm}
+                  {card.employeeGrade ? ` · ${card.employeeGrade}` : ` · ${card.rankEn}`}
+                </div>
+                <div className="text-[9.5px] text-slate-700 leading-snug break-words">
+                  {lang === 'am' ? card.positionAm : card.positionEn}
+                </div>
+                <div className="text-[9px] font-semibold text-slate-500 leading-snug break-words">
+                  {lang === 'am' ? card.unitNameAm : card.unitNameEn}
+                </div>
+              </div>
+
+              {/* Mission Strip (Peacekeeping Only) */}
+              {theme.isPeacekeeping && (
+                <div className="w-full border border-sky-300 bg-sky-50 px-2 py-1 text-[8.5px] text-sky-950 font-semibold leading-tight">
+                  <div>
+                    {card.missionCode || 'UN/AU'} · {card.contingentLabel || (theme.isCivilian ? 'ETH-CIV' : 'ETH-BATT')}
+                  </div>
+                  {(card.missionNameAm || card.missionNameEn) && (
+                    <div className="text-[7.5px] font-normal text-sky-800 mt-0.5 break-words">
+                      {lang === 'am' ? card.missionNameAm : card.missionNameEn}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Security Access Zone & Metadata Grid */}
+              <div className="w-full grid grid-cols-3 border border-slate-200 bg-slate-50 divide-x divide-slate-200 text-[8.5px]">
+                <div className="p-1.5">
+                  <div className="text-[7px] text-slate-500 uppercase">{t(lang, 'ደም', 'BLOOD')}</div>
+                  <div className="font-mono font-bold text-red-700 text-[10px]">{card.bloodGroup}</div>
+                </div>
+                <div className="p-1.5">
+                  <div className="text-[7px] text-slate-500 uppercase">{t(lang, 'ሚስጥር', 'CLEAR.')}</div>
+                  <div className="font-mono font-bold text-slate-900 truncate">{card.clearanceLevel}</div>
+                </div>
+                <div className="p-1.5">
+                  <div className="text-[7px] text-slate-500 uppercase">{t(lang, 'ማብቂያ', 'EXP')}</div>
+                  <div className="font-mono font-bold text-slate-900 tabular-nums">
+                    {formatGcShort(card.expiryDate).slice(3)}
+                  </div>
+                </div>
+              </div>
+
+              {/* Access Zone Bar */}
+              <div
+                className="w-full py-1 px-2 text-[8.5px] font-mono font-bold tracking-wide text-white uppercase"
+                style={{ backgroundColor: theme.headerHex }}
+              >
+                {accessZone}
+              </div>
+
+              {/* Bottom Linear Barcode */}
+              <div className="w-full pt-0.5">
+                <Code128Barcode value={card.barcodeValue} height={28} showText compact />
+              </div>
+            </div>
+
+            {isInvalid && (
+              <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 bg-red-800/95 text-white py-2 px-3 text-center text-xs font-mono font-bold tracking-widest uppercase shadow">
+                {credentialStatusLabel(card.status, lang)} · INVALID BADGE
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* BADGE BACK (Emergency, Mission Authority, QR & Seal) */}
+      {(side === 'back' || side === 'both') && (
+        <div data-pdf-block className="w-full max-w-[306px] grow basis-[278px] min-w-0 space-y-1.5">
+          <div className="text-[11px] font-medium text-slate-500 flex items-center justify-between">
+            <span>{t(lang, 'የደረት ባጅ · ጀርባ', 'Wearable Badge · Back')}</span>
+            <span className="font-mono text-slate-400">QR + ISO 128B</span>
+          </div>
+
+          <div className="relative w-full max-w-[306px] min-h-[472px] bg-slate-50 border-2 border-slate-300 shadow-md rounded-[12px] flex flex-col justify-between select-none overflow-hidden">
+            {/* Top Slot Band */}
+            <div style={{ backgroundColor: theme.ribbonBgHex }} className="pt-2 pb-2.5 px-3 text-center text-white">
+              <div className="flex justify-center mb-1.5">
+                <div className="w-12 h-2.5 rounded-full bg-slate-200 border border-slate-400 shadow-inner" />
+              </div>
+              <div className="text-[8px] font-mono tracking-widest uppercase text-white/90">
+                {theme.titleEn}
+              </div>
+            </div>
+
+            <div className="h-[3px]" style={{ backgroundColor: theme.accentHex }} />
+
+            {/* Back Content */}
+            <div className="px-4 py-3.5 flex-1 flex flex-col justify-between items-center text-center gap-3">
+              {/* Scannable 2D QR Code */}
+              <div className="space-y-1 flex flex-col items-center">
+                <QrMatrixBarcode value={qrPayload} size={96} />
+                <div className="text-[8px] font-mono font-bold text-slate-700">{badgeNo}</div>
+              </div>
+
+              {/* Verification Notice */}
+              <div className="w-full border border-slate-200 bg-white p-2.5 text-[8.5px] leading-relaxed text-slate-700 text-left space-y-1">
+                <div className="font-bold text-slate-900">
+                  {t(lang, 'ማሳሰቢያ / RETURN NOTICE', 'OFFICIAL RETURN NOTICE')}
+                </div>
+                <p>
+                  {theme.isPeacekeeping
+                    ? 'ይህ ባጅ በማንኛውም ጊዜ በግልፅ መታየት አለበት። ካገኙት ለኢትዮጵያ መከላከያ የሰላም ማስከበር ማዕከል ወይም ለቅርብ ወታደራዊ ፖሊስ ያስረክቡ።'
+                    : theme.isCivilian
+                    ? 'ይህ የሲቪል ቋሚ ሰራተኛ ባጅ በግቢ ውስጥ ሁልጊዜ መለበስ አለበት። ካገኙት ለመከላከያ የሰው ሃብት ዋና መምሪያ ያስረክቡ።'
+                    : 'ይህ ባጅ የኢትዮጵያ መከላከያ ሠራዊት ንብረት ነው። ካገኙት በአቅራቢያው ለሚገኝ ወታደራዊ ፖሊስ ወይም ዕዝ ያስረክቡ።'}
+                </p>
+              </div>
+
+              {/* Emergency Contact & Dates */}
+              <div className="w-full border border-slate-200 bg-white p-2.5 text-[8.5px] text-left space-y-1.5">
+                <div className="flex justify-between gap-2 border-b border-slate-100 pb-1">
+                  <span className="text-slate-500">{t(lang, 'የአደጋ ጊዜ ተጠሪ', 'Emergency')}:</span>
+                  <span className="font-semibold text-slate-900">{card.emergencyContactName}</span>
+                </div>
+                <div className="flex justify-between gap-2 border-b border-slate-100 pb-1">
+                  <span className="text-slate-500">{t(lang, 'ስልክ', 'Phone')}:</span>
+                  <span className="font-mono font-bold text-slate-900 tabular-nums">
+                    {card.emergencyContactPhone}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2 border-b border-slate-100 pb-1">
+                  <span className="text-slate-500">{t(lang, 'ብሔራዊ መታወቂያ', 'National ID')}:</span>
+                  <span className="font-mono text-slate-800">{card.nationalId}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">{t(lang, 'የተሰጠ / ማብቂያ', 'Issued / Exp.')}:</span>
+                  <span className="font-mono text-slate-900 tabular-nums">
+                    {formatEcShort(card.issueDate)} → {formatEcShort(card.expiryDate)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Official Seal & Authority Signature */}
+              <div className="w-full flex items-center justify-between gap-2 px-1">
+                <OfficialSealSvg label={theme.sealLabel} />
+                <div className="flex-1 text-right">
+                  <div className="border-b border-slate-400 pb-0.5 text-[8px] font-semibold text-slate-800">
+                    {lang === 'am' ? card.issuingAuthorityAm : card.issuingAuthorityEn}
+                  </div>
+                  <div className="text-[7px] text-slate-500 mt-0.5">
+                    {t(lang, 'የባለስልጣን ፊርማ እና ማህተም', 'Authorized Signature & Seal')}
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom Linear Barcode */}
+              <div className="w-full">
+                <Code128Barcode value={card.barcodeValue} height={26} showText compact />
+              </div>
+            </div>
           </div>
         </div>
       )}

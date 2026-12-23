@@ -566,9 +566,14 @@ export type BloodGroup = 'A+' | 'A-' | 'B+' | 'B-' | 'AB+' | 'AB-' | 'O+' | 'O-'
 export type MilitaryIdCardCategory =
   | 'Active Duty'
   | 'Command Staff'
+  | 'Air Force'
+  | 'Navy'
+  | 'Commando & Airborne'
   | 'Reserve'
   | 'Veteran'
-  | 'Defense Civilian';
+  | 'Defense Civilian'
+  | 'Peacekeeping Military'
+  | 'Peacekeeping Civilian';
 
 export type CredentialCardStatus = 'Active' | 'Expiring Soon' | 'Suspended' | 'Revoked' | 'Lost';
 
@@ -596,6 +601,13 @@ export interface MilitaryIdCard {
   clearanceLevel: ClearanceLevel;
   bloodGroup: BloodGroup;
   cardCategory: MilitaryIdCardCategory;
+  missionCode?: string;
+  missionNameAm?: string;
+  missionNameEn?: string;
+  contingentLabel?: string;
+  employeeGrade?: string;
+  badgeNumber?: string;
+  badgeAccessZone?: string;
   issueDate: string;
   expiryDate: string;
   emergencyContactName: string;

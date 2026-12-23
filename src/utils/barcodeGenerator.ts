@@ -91,15 +91,30 @@ export function computeCredentialCheckDigits(payloadBody: string): string {
   return String(acc).padStart(2, '0');
 }
 
+export type CredentialBarcodePrefix = 'ID' | 'AF' | 'NV' | 'CA' | 'CIV' | 'PKM' | 'PKC' | 'DL';
+
+export function getBarcodePrefixForCategory(
+  category?: string
+): 'ID' | 'AF' | 'NV' | 'CA' | 'CIV' | 'PKM' | 'PKC' {
+  if (category === 'Air Force') return 'AF';
+  if (category === 'Navy') return 'NV';
+  if (category === 'Commando & Airborne') return 'CA';
+  if (category === 'Defense Civilian') return 'CIV';
+  if (category === 'Peacekeeping Military') return 'PKM';
+  if (category === 'Peacekeeping Civilian') return 'PKC';
+  return 'ID';
+}
+
 export function buildMilitaryIdBarcodeValue(
   militaryId: string,
   cardNumber: string,
-  expiryIso: string
+  expiryIso: string,
+  categoryPrefix: 'ID' | 'AF' | 'NV' | 'CA' | 'CIV' | 'PKM' | 'PKC' = 'ID'
 ): string {
   const milClean = militaryId.toUpperCase().replace(/[^A-Z0-9]/g, '');
   const expCompact = expiryIso.replace(/-/g, '').slice(2, 6); // YYMM
   const seqTail = cardNumber.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(-4) || '0001';
-  const body = `ID-${milClean}-${seqTail}-${expCompact}`;
+  const body = `${categoryPrefix}-${milClean}-${seqTail}-${expCompact}`;
   const chk = computeCredentialCheckDigits(body);
   return `${body}-${chk}`;
 }
@@ -122,7 +137,7 @@ export function buildDrivingLicenseBarcodeValue(
 export function verifyCredentialBarcodeChecksum(rawBarcode: string): {
   validFormat: boolean;
   validChecksum: boolean;
-  credentialType: 'ID' | 'DL' | 'UNKNOWN';
+  credentialType: CredentialBarcodePrefix | 'UNKNOWN';
   normalized: string;
 } {
   const normalized = normalizeCode128Text(rawBarcode);
@@ -136,7 +151,21 @@ export function verifyCredentialBarcodeChecksum(rawBarcode: string): {
     };
   }
   const prefix = parts[0];
-  const credentialType = prefix === 'ID' ? 'ID' : prefix === 'DL' ? 'DL' : 'UNKNOWN';
+  const validPrefixes = new Set<CredentialBarcodePrefix>([
+    'ID',
+    'AF',
+    'NV',
+    'CA',
+    'CIV',
+    'PKM',
+    'PKC',
+    'DL',
+  ]);
+  const credentialType: CredentialBarcodePrefix | 'UNKNOWN' = validPrefixes.has(
+    prefix as CredentialBarcodePrefix
+  )
+    ? (prefix as CredentialBarcodePrefix)
+    : 'UNKNOWN';
   const checkTag = parts[parts.length - 1];
   const body = parts.slice(0, -1).join('-');
   const expected = computeCredentialCheckDigits(body);

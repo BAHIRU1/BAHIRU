@@ -51,6 +51,7 @@ import {
   formatBilletError,
   normalizeBilletTitle,
 } from '../utils/assignmentRules';
+import { buildMilitaryIdBarcodeValue } from '../utils/barcodeGenerator';
 import { CLEARANCE_RANK, ROLE_LABELS } from '../i18n/translations';
 
 const LOCAL_STORAGE_KEY = 'endf_hr_erp_offline_cache_v1';
@@ -455,7 +456,39 @@ function normalizeERPState(raw: ERPState): ERPState {
         ? raw.recruitQuotaPlans
         : INITIAL_ERP_STATE.recruitQuotaPlans ?? []
     ).map(normalizeRecruitQuotaPlan),
-    idCards: raw.idCards ?? INITIAL_ERP_STATE.idCards ?? [],
+    idCards: (() => {
+      const existing = (raw.idCards ?? []).map((c) => {
+        if (c.id === 'idc-2' && c.cardCategory === 'Active Duty') {
+          const nextCardNumber = c.cardNumber.replace('-ID-', '-AF-');
+          return {
+            ...c,
+            cardCategory: 'Air Force' as const,
+            cardNumber: nextCardNumber,
+            barcodeValue: buildMilitaryIdBarcodeValue(
+              c.militaryId,
+              nextCardNumber,
+              c.expiryDate,
+              'AF'
+            ),
+            badgeNumber: c.badgeNumber ?? 'BDG-AF-2019-102',
+            badgeAccessZone: c.badgeAccessZone ?? 'ZONE A · AIR FORCE BASE HQ',
+          };
+        }
+        return c;
+      });
+      if (existing.length === 0) return INITIAL_ERP_STATE.idCards ?? [];
+      const existingIds = new Set(existing.map((c) => c.id));
+      const newSeeds = (INITIAL_ERP_STATE.idCards ?? []).filter(
+        (s) =>
+          !existingIds.has(s.id) &&
+          (s.cardCategory === 'Defense Civilian' ||
+            s.cardCategory === 'Peacekeeping Military' ||
+            s.cardCategory === 'Peacekeeping Civilian' ||
+            s.cardCategory === 'Navy' ||
+            s.cardCategory === 'Commando & Airborne')
+      );
+      return newSeeds.length > 0 ? [...existing, ...newSeeds] : existing;
+    })(),
     drivingLicenses: (raw.drivingLicenses ?? INITIAL_ERP_STATE.drivingLicenses ?? []).map((dl) => {
       const owner = normalizedPersonnel.find((p) => p.id === dl.personnelId);
       return {
